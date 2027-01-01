@@ -48,7 +48,14 @@ import { DonateModal } from './components/DonateModal';
 import { isNativeApp } from './lib/native';
 import type { GameKind } from './components/GamesView';
 import { AddMenu } from './components/AddMenu';
-import { Onboarding, markOnboarded, needsOnboarding } from './components/Onboarding';
+import { AnimatePresence } from 'motion/react';
+import {
+  Onboarding,
+  OnboardingPromptCard,
+  getOnboardingPromptRemainingMs,
+  markOnboarded,
+  needsOnboarding,
+} from './components/Onboarding';
 import { getImage, newImageRef, putImage } from './lib/imageStore';
 import { usePrefs } from './lib/prefs';
 import {
@@ -185,6 +192,7 @@ export default function App() {
   const [cloudProfile, setCloudProfile] = useState<CloudProfile | null>(null);
   const [aiQuota, setAiQuota] = useState<AiQuota | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showOnboardingPrompt, setShowOnboardingPrompt] = useState(false);
   const [builderRequest, setBuilderRequest] = useState<{ n: number; mode: 'write' | 'paste' | 'ai' | 'anki' } | null>(null);
   const [game, setGame] = useState<{ deck: VocabularyDeck; kind: GameKind } | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -484,6 +492,7 @@ export default function App() {
     // someone who followed a link wants that deck, not the welcome questions
     markOnboarded();
     setShowOnboarding(false);
+    setShowOnboardingPrompt(false);
     setActiveDeck(found);
     setActiveChallengeId(null);
     navigateTab('study');
@@ -873,7 +882,8 @@ export default function App() {
           ? 'kana'
           : courseIdForDirection(activeDirection);
 
-  // First visit: short setup (course, level check, daily goal). People who already studied skip it.
+  // First visit: show a non-blocking tutorial card inside the UI instead of opening a modal on launch.
+  // People who already studied skip it immediately.
   useEffect(() => {
     if (!needsOnboarding()) return;
     if (sharedDeckCode) return; // arrived through a shared deck link: go straight to the deck
@@ -881,15 +891,42 @@ export default function App() {
       markOnboarded();
       return;
     }
-    setShowOnboarding(true);
+    if (getOnboardingPromptRemainingMs() > 0) {
+      setShowOnboardingPrompt(true);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Auto-hide the tutorial card if a first-time visitor ignores it for a while.
+  useEffect(() => {
+    if (!showOnboardingPrompt || showOnboarding) return;
+    const remaining = getOnboardingPromptRemainingMs();
+    if (remaining <= 0) {
+      markOnboarded();
+      setShowOnboardingPrompt(false);
+      return;
+    }
+    const id = window.setTimeout(() => {
+      markOnboarded();
+      setShowOnboardingPrompt(false);
+    }, remaining);
+    return () => window.clearTimeout(id);
+  }, [showOnboardingPrompt, showOnboarding]);
+
+  // Once the visitor actually studies a card on their own, hide the tutorial prompt.
+  useEffect(() => {
+    if (!showOnboardingPrompt) return;
+    if (Object.keys(activeSrsMap).length === 0) return;
+    markOnboarded();
+    setShowOnboardingPrompt(false);
+  }, [activeSrsMap, showOnboardingPrompt]);
 
   // Signed-in people already have an account: never show the first-visit setup again
   useEffect(() => {
     if (!session) return;
     markOnboarded();
     setShowOnboarding(false);
+    setShowOnboardingPrompt(false);
   }, [session]);
   const { navIcons } = usePrefs();
   // Lessons and games take the whole phone screen (no top bar / tab bar), like Duolingo
@@ -1061,6 +1098,20 @@ export default function App() {
 
       <main className={`mx-auto max-w-5xl px-4 sm:px-6 md:pb-12 md:pt-8 ${immersive ? 'pb-6 pt-3' : 'pb-24 pt-4'}`}>
         <Suspense fallback={<div className="py-16 text-center text-sm font-bold text-slate-400">…</div>}>
+        <AnimatePresence>
+          {!immersive && showOnboardingPrompt && !showOnboarding && (
+            <OnboardingPromptCard
+              key="onboarding-prompt"
+              uiLang={uiLang}
+              onOpen={() => setShowOnboarding(true)}
+              onDismiss={() => {
+                markOnboarded();
+                setShowOnboardingPrompt(false);
+              }}
+            />
+          )}
+        </AnimatePresence>
+
         {bannerInfo && (
           <div className="va-card mb-6 flex items-center justify-between px-4 py-3 text-sm">
             <span>{bannerInfo}</span>
@@ -1566,10 +1617,12 @@ export default function App() {
           onSkip={() => {
             markOnboarded();
             setShowOnboarding(false);
+            setShowOnboardingPrompt(false);
           }}
           onFinish={({ direction, level, dailyGoal }) => {
             markOnboarded();
             setShowOnboarding(false);
+            setShowOnboardingPrompt(false);
             pin(pinKey('course', courseIdForDirection(direction)));
             void handleChangeDirection(direction);
             void handleChangeDailyGoal(dailyGoal);

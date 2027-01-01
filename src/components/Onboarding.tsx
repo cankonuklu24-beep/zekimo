@@ -2,7 +2,7 @@ import { getLocale, LOCALES, switchLocale } from '../lib/locale';
 import { loc } from '../lib/locale';
 import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowLeft, Check, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Sparkles, X } from 'lucide-react';
 import type { CefrLevel, DailyGoalOption, RawVocabEntry, StudyCard, StudyDirection, UiLanguage } from '../types/vocab';
 import { t } from '../lib/i18n';
 import { buildStudyCardsForDirection } from '../lib/vocabLoader';
@@ -11,22 +11,75 @@ import { OsmoWordmark } from './OsmoLogo';
 import { COURSES, COURSE_GLYPH_FONT, type CourseId } from './HomeView';
 import { isScriptLanguage } from '../lib/scriptCourses';
 
-export const ONBOARDED_KEY = 'osmo_onboarded_v1';
+import {
+  ONBOARDED_KEY,
+  ONBOARDING_PROMPT_SEEN_KEY,
+  ONBOARDING_PROMPT_TTL_MS,
+  getOnboardingPromptRemainingMs,
+  markOnboarded,
+  needsOnboarding,
+} from '../lib/onboardingState';
 
-export function needsOnboarding(): boolean {
-  try {
-    return localStorage.getItem(ONBOARDED_KEY) !== '1';
-  } catch {
-    return false;
-  }
+export {
+  ONBOARDED_KEY,
+  ONBOARDING_PROMPT_SEEN_KEY,
+  ONBOARDING_PROMPT_TTL_MS,
+  getOnboardingPromptRemainingMs,
+  markOnboarded,
+  needsOnboarding,
+};
+
+interface OnboardingPromptCardProps {
+  uiLang: UiLanguage;
+  onOpen: () => void;
+  onDismiss: () => void;
 }
 
-export function markOnboarded() {
-  try {
-    localStorage.setItem(ONBOARDED_KEY, '1');
-  } catch {
-    // ignore
-  }
+export function OnboardingPromptCard({ uiLang, onOpen, onDismiss }: OnboardingPromptCardProps) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: -10 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -10, transition: { duration: 0.2 } }}
+      transition={{ duration: 0.24, ease: 'easeOut' }}
+      className="va-card mb-5 flex items-center gap-2 p-2.5 sm:p-3.5"
+    >
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-1 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--va-accent)]"
+      >
+        <span className="va-accent-bg flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl">
+          <Sparkles className="h-5 w-5" strokeWidth={2.4} aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-extrabold text-slate-900 sm:text-base dark:text-slate-100">
+            {t(uiLang, 'New to Zekimo? Quick tutorial', 'Zekimo’da yeni misin? Hızlı başlangıç')}
+          </span>
+          <span className="block truncate text-xs font-semibold text-slate-500 sm:text-sm dark:text-slate-400">
+            {t(
+              uiLang,
+              'Pick a language, check your level and set a daily goal.',
+              'Dilini seç, seviyeni ölç ve günlük hedefini belirle.',
+            )}
+          </span>
+        </span>
+        <span className="va-btn-primary hidden shrink-0 items-center gap-1 px-3.5 py-2 text-xs font-black uppercase tracking-wide sm:inline-flex">
+          {t(uiLang, 'Start', 'Başla')}
+          <ChevronRight className="h-4 w-4" strokeWidth={2.8} aria-hidden="true" />
+        </span>
+        <ChevronRight className="h-5 w-5 shrink-0 text-slate-400 sm:hidden" strokeWidth={2.5} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label={t(uiLang, 'Dismiss', 'Kapat')}
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
+      >
+        <X className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
+      </button>
+    </motion.div>
+  );
 }
 
 export interface OnboardingResult {
