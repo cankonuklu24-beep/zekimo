@@ -7,6 +7,8 @@
  * A new visitor gets the language of their phone or browser; everyone can change it in
  * Account → Interface Language.
  */
+import { useSyncExternalStore } from 'react';
+
 export type Locale = 'en' | 'tr' | 'fr' | 'de';
 
 export const LOCALES: Array<{ id: Locale; name: string }> = [
@@ -21,6 +23,17 @@ const isLocale = (x: unknown): x is Locale => LOCALES.some((l) => l.id === x);
 
 let current: Locale = 'en';
 let dict: Record<string, string> | null = null;
+let applySeq = 0;
+const listeners = new Set<() => void>();
+
+function emitLocale() {
+  listeners.forEach((fn) => fn());
+}
+
+function subscribeLocale(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
 
 const LISTS: Partial<Record<Locale, () => Promise<{ default: Record<string, string> }>>> = {
   fr: () => import('../locales/fr.json'),
@@ -62,6 +75,10 @@ export function getLocale(): Locale {
   return current;
 }
 
+export function useLocale(): Locale {
+  return useSyncExternalStore(subscribeLocale, getLocale, getLocale);
+}
+
 /** English or Turkish: what the code's own two-language texts should use for this locale. */
 export function baseLang(locale: Locale): 'en' | 'tr' {
   return locale === 'tr' ? 'tr' : 'en';
@@ -69,21 +86,25 @@ export function baseLang(locale: Locale): 'en' | 'tr' {
 
 /** Loads the word list (if this language has one) and makes it the app's language. */
 export async function applyLocale(next: Locale): Promise<void> {
-  current = next;
-  dict = null;
+  const seq = ++applySeq;
+  let nextDict: Record<string, string> | null = null;
   const load = LISTS[next];
   if (load) {
     try {
-      dict = (await load()).default;
+      nextDict = (await load()).default;
     } catch {
-      dict = null; // offline on first use: English until it can be fetched
+      nextDict = null; // offline on first use: English until it can be fetched
     }
   }
+  if (seq !== applySeq) return;
+  current = next;
+  dict = nextDict;
   try {
     document.documentElement.lang = next;
   } catch {
     // no document (tests)
   }
+  emitLocale();
 }
 
 /** English text → the app's language, or the same English when it is not translated yet. */
@@ -108,8 +129,8 @@ export function initialLocale(): Locale {
   return detectLocale();
 }
 
-/** Used by the language pickers: remember the choice and start the app again in it. */
-export function switchLocale(next: Locale) {
+/** Used by the language pickers: remember the choice and update the app in place without reloading. */
+export function switchLocale(next: Locale): Promise<void> {
   saveLocale(next);
-  window.location.reload();
+  return applyLocale(next);
 }
