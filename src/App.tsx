@@ -1,4 +1,4 @@
-import { baseLang, getLocale } from './lib/locale';
+import { baseLang, useLocale } from './lib/locale';
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Flame, Gamepad2, Heart, House, Layers, Moon, Plus, Settings, Sun, Trophy, Users } from 'lucide-react';
@@ -52,6 +52,7 @@ import { AnimatePresence } from 'motion/react';
 import {
   Onboarding,
   OnboardingPromptCard,
+  extendOnboardingPrompt,
   getOnboardingPromptRemainingMs,
   markOnboarded,
   needsOnboarding,
@@ -193,6 +194,7 @@ export default function App() {
   const [aiQuota, setAiQuota] = useState<AiQuota | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showOnboardingPrompt, setShowOnboardingPrompt] = useState(false);
+  const onboardingOpenedAtRef = useRef<number | null>(null);
   const [builderRequest, setBuilderRequest] = useState<{ n: number; mode: 'write' | 'paste' | 'ai' | 'anki' } | null>(null);
   const [game, setGame] = useState<{ deck: VocabularyDeck; kind: GameKind } | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -200,7 +202,8 @@ export default function App() {
 
   const activeProfile: UserProfile = workspace.profiles[workspace.activeUserId];
   // Menus follow the app language (see lib/locale.ts); 'en' also covers the word-list languages
-  const uiLang: UiLanguage = baseLang(getLocale());
+  const locale = useLocale();
+  const uiLang: UiLanguage = baseLang(locale);
   const theme: ThemeMode = colorMode;
 
   const navigateTab = useCallback((next: AppTab) => {
@@ -1103,8 +1106,12 @@ export default function App() {
             <OnboardingPromptCard
               key="onboarding-prompt"
               uiLang={uiLang}
-              onOpen={() => setShowOnboarding(true)}
+              onOpen={() => {
+                onboardingOpenedAtRef.current = Date.now();
+                setShowOnboarding(true);
+              }}
               onDismiss={() => {
+                onboardingOpenedAtRef.current = null;
                 markOnboarded();
                 setShowOnboardingPrompt(false);
               }}
@@ -1615,11 +1622,14 @@ export default function App() {
             }))
           }
           onSkip={() => {
-            markOnboarded();
+            if (onboardingOpenedAtRef.current !== null) {
+              extendOnboardingPrompt(Date.now() - onboardingOpenedAtRef.current);
+              onboardingOpenedAtRef.current = null;
+            }
             setShowOnboarding(false);
-            setShowOnboardingPrompt(false);
           }}
           onFinish={({ direction, level, dailyGoal }) => {
+            onboardingOpenedAtRef.current = null;
             markOnboarded();
             setShowOnboarding(false);
             setShowOnboardingPrompt(false);

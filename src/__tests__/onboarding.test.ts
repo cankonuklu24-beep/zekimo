@@ -3,6 +3,7 @@ import {
   ONBOARDED_KEY,
   ONBOARDING_PROMPT_SEEN_KEY,
   ONBOARDING_PROMPT_TTL_MS,
+  extendOnboardingPrompt,
   getOnboardingPromptRemainingMs,
   markOnboarded,
   needsOnboarding,
@@ -55,5 +56,15 @@ describe('First-visit onboarding prompt lifecycle', () => {
     markOnboarded();
     expect(needsOnboarding()).toBe(false);
     expect(getOnboardingPromptRemainingMs(t0 + 1_000)).toBe(0);
+  });
+
+  it('pauses the auto-hide countdown while the tutorial modal is open', () => {
+    const t0 = 1_700_000_000_000;
+    expect(getOnboardingPromptRemainingMs(t0)).toBe(ONBOARDING_PROMPT_TTL_MS);
+
+    // User opens the tutorial after 10s, stays in it for 60s, then closes it early
+    extendOnboardingPrompt(60_000);
+    expect(getOnboardingPromptRemainingMs(t0 + 70_000)).toBe(ONBOARDING_PROMPT_TTL_MS - 10_000);
+    expect(needsOnboarding()).toBe(true);
   });
 });

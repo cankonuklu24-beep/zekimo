@@ -45,3 +45,20 @@ export function getOnboardingPromptRemainingMs(now: number = Date.now()): number
     return ONBOARDING_PROMPT_TTL_MS;
   }
 }
+
+/**
+ * Shifts the recorded first-seen timestamp forward by `pauseMs` so time spent inside the
+ * opened tutorial modal does not count against the auto-hide timeout if the user closes it early.
+ */
+export function extendOnboardingPrompt(pauseMs: number) {
+  if (!needsOnboarding() || !Number.isFinite(pauseMs) || pauseMs <= 0) return;
+  try {
+    const raw = localStorage.getItem(ONBOARDING_PROMPT_SEEN_KEY);
+    const firstSeen = raw ? Number(raw) : NaN;
+    if (Number.isFinite(firstSeen) && firstSeen > 0) {
+      localStorage.setItem(ONBOARDING_PROMPT_SEEN_KEY, String(firstSeen + pauseMs));
+    }
+  } catch {
+    // ignore
+  }
+}
