@@ -5,7 +5,7 @@
  * - Deck data and pictures: saved the first time they are used, refreshed in the background.
  * Online services (Supabase, AI) are never cached.
  */
-const VERSION = 'osmo-v1';
+const VERSION = 'zekimo-v1';
 const SHELL = `${VERSION}-shell`;
 const DATA = `${VERSION}-data`;
 const scope = self.registration.scope;

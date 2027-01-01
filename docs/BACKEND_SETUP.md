@@ -9,7 +9,7 @@ Budget about 30 minutes for the first time. Everything here is free to start.
 ## 1. Create the Supabase project (database + logins + image storage)
 
 1. Go to <https://supabase.com>, sign up with GitHub, and click **New project**.
-2. Name it `osmo`, choose a strong database password (save it in a password manager), and pick the **Frankfurt (eu-central-1)** region (closest to Turkey).
+2. Name it `zekimo`, choose a strong database password (save it in a password manager), and pick the **Frankfurt (eu-central-1)** region (closest to Turkey).
 3. Wait about 2 minutes while it sets up.
 
 ## 2. Create the tables
@@ -34,7 +34,7 @@ Budget about 30 minutes for the first time. Everything here is free to start.
 
 **Email links** work straight away: people type their email and click the link they receive.
 
-1. Open **Authentication → URL Configuration**. Set **Site URL** to your live address (e.g. `https://osmo.app`) and add `http://localhost:3000` under **Redirect URLs**.
+1. Open **Authentication → URL Configuration**. Set **Site URL** to your live address (e.g. `https://zekimo.com`) and add `http://localhost:3000` under **Redirect URLs**.
 2. Supabase's built-in email sender only sends a few emails per hour, which is fine for testing. Before launch, open **Authentication → Emails → SMTP Settings** and connect a free sender such as Resend or Brevo.
 
 **Google sign-in** (optional, but most people prefer it):

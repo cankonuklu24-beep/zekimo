@@ -117,7 +117,7 @@ function english(): Poster {
         <line x1="40" y1="58" x2="360" y2="58" stroke="#1a1a1a" strokeWidth="1.5" />
         <line x1="40" y1="138" x2="360" y2="138" stroke="#1a1a1a" strokeWidth="1.5" />
         <text x="200" y="30" fontSize="12" fontWeight="800" letterSpacing="5" textAnchor="middle" fill="#ffffff" fontFamily={HEAVY}>
-          OSMO · ENGLISH
+          ZEKIMO · ENGLISH
         </text>
         <text x="200" y="124" fontSize="70" fontWeight="700" textAnchor="middle" fill="#1a1a1a" fontFamily={SERIF}>
           Aa
