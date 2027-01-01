@@ -384,10 +384,25 @@ html.dark[data-va-theme="osmo"] .osmo-sidebar {
 }
 
 .osmo-wordmark {
-  font-family: 'Nunito', var(--va-font-display);
+  font-family: 'Nunito', sans-serif;
   font-weight: 900;
+  font-style: normal;
+  font-variant-ligatures: none;
+  font-feature-settings: "locl" 0, "liga" 0, "dlig" 0, "kern" 1;
+  font-kerning: normal;
+  font-synthesis: style;
+  text-transform: none;
   letter-spacing: -0.03em;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
   color: var(--va-accent);
+}
+.osmo-wordmark-text {
+  display: inline-block;
+  font-size: 1em;
+  line-height: 1;
+  letter-spacing: inherit;
 }
 
 .osmo-nav-link {
@@ -1829,11 +1844,20 @@ html.dark[data-va-theme="retro"] .osmo-nav-link {
 }
 [data-va-theme="retro"] .osmo-wordmark {
   color: #000080;
-  font-family: var(--va-font-sans);
+  font-family: 'Space Mono', ui-monospace, SFMono-Regular, monospace;
   font-style: italic;
+  font-weight: 700;
+  letter-spacing: -0.015em;
 }
 html.dark[data-va-theme="retro"] .osmo-wordmark {
   color: #93c5fd;
+}
+[data-va-theme="retro"] .osmo-wordmark-mark {
+  width: 0.62em;
+  height: 0.62em;
+  margin-left: 0.14em;
+  transform: translateY(0.035em) skewX(-12deg);
+  transform-origin: 50% 85%;
 }
 [data-va-theme="retro"] main h1 {
   display: inline-block;
@@ -1890,6 +1914,11 @@ html.dark[data-va-theme="classic"] .va-modal {
   font-style: italic;
   font-weight: 900;
   color: #1e1b16;
+}
+[data-va-theme="classic"] .osmo-wordmark-mark {
+  margin-left: 0.1em;
+  transform: translateY(0.03em) skewX(-11deg);
+  transform-origin: 50% 85%;
 }
 html.dark[data-va-theme="classic"] .osmo-wordmark {
   color: #e7e2d6;
@@ -2375,13 +2404,56 @@ html.dark[data-va-theme="liquid-glass"] .osmo-tab[aria-current='page'] {
 
 /* Logo: the mark stands in for the last "o" */
 .osmo-wordmark-mark {
+  display: inline-block;
   width: 0.6em;
   height: 0.6em;
-  margin-left: 0.02em;
+  margin-left: 0.03em;
+  vertical-align: baseline;
   flex-shrink: 0;
+  overflow: visible;
 }
 [data-va-theme="neon"] .osmo-wordmark-mark {
   filter: drop-shadow(0 0 6px rgba(110, 200, 255, 0.8));
+}
+
+/* Tutorial overlay backdrop: harmonizes cleanly with every theme and dark mode */
+.osmo-onboarding-overlay {
+  background: rgba(248, 250, 252, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+html.dark .osmo-onboarding-overlay {
+  background: rgba(2, 6, 23, 0.92);
+}
+[data-va-theme="liquid-glass"] .osmo-onboarding-overlay {
+  background: linear-gradient(145deg, rgba(223, 233, 255, 0.92) 0%, rgba(246, 232, 255, 0.9) 48%, rgba(226, 251, 242, 0.92) 100%);
+}
+html.dark[data-va-theme="liquid-glass"] .osmo-onboarding-overlay {
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.92) 0%, rgba(30, 27, 75, 0.9) 50%, rgba(6, 78, 59, 0.86) 100%);
+}
+[data-va-theme="frutiger-aero"] .osmo-onboarding-overlay {
+  background: linear-gradient(175deg, rgba(186, 230, 253, 0.94) 0%, rgba(224, 242, 254, 0.95) 55%, rgba(167, 243, 208, 0.92) 100%);
+}
+html.dark[data-va-theme="frutiger-aero"] .osmo-onboarding-overlay {
+  background: linear-gradient(175deg, rgba(8, 47, 73, 0.94) 0%, rgba(12, 74, 110, 0.94) 55%, rgba(6, 78, 59, 0.92) 100%);
+}
+[data-va-theme="neon"] .osmo-onboarding-overlay {
+  background: rgba(7, 10, 26, 0.95);
+}
+[data-va-theme="retro"] .osmo-onboarding-overlay {
+  background: rgba(215, 209, 195, 0.96);
+}
+html.dark[data-va-theme="retro"] .osmo-onboarding-overlay {
+  background: rgba(28, 25, 23, 0.96);
+}
+[data-va-theme="chalkboard"] .osmo-onboarding-overlay {
+  background: rgba(36, 61, 48, 0.96);
+}
+[data-va-theme="risograph"] .osmo-onboarding-overlay {
+  background: rgba(246, 239, 227, 0.96);
+}
+html.dark[data-va-theme="risograph"] .osmo-onboarding-overlay {
+  background: rgba(24, 22, 26, 0.96);
 }
 
 /* Opening animation backdrop, matched to the theme */
@@ -2490,3 +2562,37 @@ html.dark[data-va-theme="frutiger-aero"] .osmo-splash {
   100% { transform: scale(0.4) rotate(25deg); opacity: 0; }
 }
 .osmo-balloon-bad { animation: osmo-balloon-bad-kf 0.26s ease-in forwards; }
+
+/* ---------- XP Counter, Theme Store & Unlock Celebration ---------- */
+@keyframes zekimo-shimmer {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(220%); }
+}
+.zekimo-shimmer-bar {
+  position: relative;
+  overflow: hidden;
+}
+.zekimo-shimmer-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.48), transparent);
+  animation: zekimo-shimmer 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+[data-va-animations="off"] .zekimo-shimmer-bar::after {
+  animation: none;
+  display: none;
+}
+@keyframes zekimo-xp-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(var(--va-accent-rgb), 0.45); }
+  70% { box-shadow: 0 0 0 10px rgba(var(--va-accent-rgb), 0); }
+  100% { box-shadow: 0 0 0 0 rgba(var(--va-accent-rgb), 0); }
+}
+.zekimo-xp-pulse {
+  animation: zekimo-xp-pulse 0.7s ease-out;
+}
+[data-va-animations="off"] .zekimo-xp-pulse {
+  animation: none;
+}

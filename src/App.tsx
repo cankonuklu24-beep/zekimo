@@ -1,7 +1,7 @@
 import { baseLang, useLocale } from './lib/locale';
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Flame, Gamepad2, Heart, House, Layers, Moon, Plus, Settings, Sun, Trophy, Users } from 'lucide-react';
+import { Flame, Gamepad2, Heart, House, Layers, Moon, Palette, Plus, Settings, Sun, Trophy, Users } from 'lucide-react';
 import type {
   CefrLevel,
   ChallengeDef,
@@ -18,6 +18,7 @@ import type {
   VocabularyDeck,
 } from './types/vocab';
 import { t } from './lib/i18n';
+import { computeLeagueTier } from './lib/xp';
 import { CEFR_LEVELS } from './lib/levels';
 import {
   BUILTIN_ACHIEVEMENTS,
@@ -59,6 +60,15 @@ import {
 } from './components/Onboarding';
 import { getImage, newImageRef, putImage } from './lib/imageStore';
 import { usePrefs } from './lib/prefs';
+import { playSfx } from './lib/sfx';
+import type { VisualThemeId } from './lib/customization';
+import {
+  getNextUnlockableTheme,
+  syncThemeUnlocksForXp,
+  type ThemeStoreEntry,
+} from './lib/themeStore';
+import { XpCounter } from './components/XpCounter';
+import { ThemeUnlockModal } from './components/ThemeUnlockModal';
 import {
   cloudEnabled,
   getSession,
@@ -107,12 +117,13 @@ const ProgressView = lazy(() => import('./components/ProgressView').then((m) => 
 const AdminView = lazy(() => import('./components/AdminView').then((m) => ({ default: m.AdminView })));
 const ModerationView = lazy(() => import('./components/ModerationView').then((m) => ({ default: m.ModerationView })));
 const SettingsView = lazy(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView })));
+const ThemeStoreView = lazy(() => import('./components/ThemeStoreView').then((m) => ({ default: m.ThemeStoreView })));
 const GamesHub = lazy(() => import('./components/GamesHub').then((m) => ({ default: m.GamesHub })));
 const StudyArena = lazy(() => import('./components/StudyArena').then((m) => ({ default: m.StudyArena })));
 const AuthProfileModal = lazy(() => import('./components/AuthProfileModal').then((m) => ({ default: m.AuthProfileModal })));
 const GamesView = lazy(() => import('./components/GamesView').then((m) => ({ default: m.GamesView })));
 
-type AppTab = 'home' | 'study' | 'languages' | 'decks' | 'games' | 'social' | 'progress' | 'settings' | 'admin' | 'moderation';
+type AppTab = 'home' | 'study' | 'languages' | 'decks' | 'games' | 'social' | 'progress' | 'store' | 'settings' | 'admin' | 'moderation';
 
 const VALID_TABS = new Set<AppTab>([
   'home',
@@ -122,6 +133,7 @@ const VALID_TABS = new Set<AppTab>([
   'decks',
   'social',
   'progress',
+  'store',
   'settings',
   'admin',
   'moderation',
@@ -142,7 +154,7 @@ function useStableList<T>(list: T[]): T[] {
 }
 
 export default function App() {
-  const { colorMode, setColorMode } = useThemeCustomization();
+  const { settings: themeSettings, colorMode, setColorMode, setVisualTheme } = useThemeCustomization();
   const [workspace, setWorkspace] = useState<LocalWorkspaceState>(() => loadLocalWorkspace());
   const [activeTab, setActiveTab] = useState<AppTab>(() => readTabFromHash());
   const [levelFilter, setLevelFilter] = useState<CefrLevel | 'ALL'>('ALL');
@@ -195,6 +207,10 @@ export default function App() {
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showOnboardingPrompt, setShowOnboardingPrompt] = useState(false);
   const onboardingOpenedAtRef = useRef<number | null>(null);
+  const [unlockedThemeIds, setUnlockedThemeIds] = useState<VisualThemeId[]>(['liquid-glass', 'osmo']);
+  const [unlockQueue, setUnlockQueue] = useState<ThemeStoreEntry[]>([]);
+  const [hasNewThemeUnlock, setHasNewThemeUnlock] = useState(false);
+  const xpTrackerRef = useRef<{ userId: string; xp: number } | null>(null);
   const [builderRequest, setBuilderRequest] = useState<{ n: number; mode: 'write' | 'paste' | 'ai' | 'anki' } | null>(null);
   const [game, setGame] = useState<{ deck: VocabularyDeck; kind: GameKind } | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -634,7 +650,7 @@ export default function App() {
       const claimed = prev.claimedChallengesByUser[uid] ?? [];
       if (claimed.includes(claimKey)) return prev;
       const p = prev.profiles[uid];
-      const nextXp = p.xp_total + ch.xp_reward;
+      const nextXp = Math.max(p.xp_total, p.xp_total + Math.max(0, ch.xp_reward));
       return {
         ...prev,
         profiles: {
@@ -643,6 +659,7 @@ export default function App() {
             ...p,
             xp_total: nextXp,
             current_level: Math.floor(Math.sqrt(nextXp / 100)) + 1,
+            league_tier: computeLeagueTier(nextXp),
           },
         },
         claimedChallengesByUser: {
@@ -876,6 +893,50 @@ export default function App() {
     { id: 'settings', label: t(uiLang, 'Settings', 'Ayarlar'), icon: Settings, color: '#80848E' },
   ];
 
+  const sidebarNavItems: Array<{ id: AppTab; label: string; icon: typeof House; color: string }> = [
+    ...navItems.slice(0, 5),
+    { id: 'store', label: t(uiLang, 'Themes', 'Mağaza'), icon: Palette, color: '#F59E0B' },
+    navItems[5],
+  ];
+
+  // Sync unlocked themes with cumulative XP (never spends XP, never duplicates unlock events)
+  useEffect(() => {
+    const uid = activeProfile.id;
+    const xp = activeProfile.xp_total;
+    const prev = xpTrackerRef.current;
+    const isInitialOrUserSwitch = !prev || prev.userId !== uid;
+    const earnedMoreXp = Boolean(prev && prev.userId === uid && xp > prev.xp);
+    xpTrackerRef.current = { userId: uid, xp };
+
+    const { unlockedIds, newlyUnlocked } = syncThemeUnlocksForXp(uid, xp, {
+      celebrate: earnedMoreXp,
+      activeThemeId: isInitialOrUserSwitch ? themeSettings.visualTheme : undefined,
+    });
+    setUnlockedThemeIds(unlockedIds);
+
+    if (newlyUnlocked.length > 0) {
+      setUnlockQueue((q) => {
+        const queued = new Set(q.map((item) => item.theme.id));
+        const additions = newlyUnlocked.filter((item) => !queued.has(item.theme.id));
+        return additions.length > 0 ? [...q, ...additions] : q;
+      });
+      setHasNewThemeUnlock(true);
+    } else if (earnedMoreXp && activeTab !== 'study') {
+      playSfx('xp');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProfile.id, activeProfile.xp_total]);
+
+  const nextThemeUnlock = useMemo(
+    () => getNextUnlockableTheme(activeProfile.xp_total, unlockedThemeIds),
+    [activeProfile.xp_total, unlockedThemeIds],
+  );
+
+  const openThemeStore = useCallback(() => {
+    setHasNewThemeUnlock(false);
+    navigateTab('store');
+  }, [navigateTab]);
+
   const activeCourseId: CourseId =
     activeDeck?.id === JA_KANJI_DECK_ID
       ? 'kanji'
@@ -972,21 +1033,32 @@ export default function App() {
               navigateTab('home');
             }}
             aria-label="Zekimo"
-            className="mb-6 hidden px-3 text-[2rem] leading-none lg:block"
+            className="mb-4 hidden shrink-0 px-3 text-[2rem] leading-none lg:block"
           >
             <OsmoWordmark />
           </a>
+          <XpCounter
+            xp={activeProfile.xp_total}
+            uiLang={uiLang}
+            nextUnlock={nextThemeUnlock}
+            variant="sidebar"
+            onClick={openThemeStore}
+            hasNewUnlock={hasNewThemeUnlock}
+          />
           <nav aria-label={t(uiLang, 'Primary Navigation', 'Ana Gezinme')} className="flex flex-col gap-1.5">
-            {navItems.map((item) => {
+            {sidebarNavItems.map((item) => {
               const Icon = item.icon;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => navigateTab(item.id)}
+                  onClick={() => {
+                    if (item.id === 'store') setHasNewThemeUnlock(false);
+                    navigateTab(item.id);
+                  }}
                   aria-current={activeTab === item.id ? 'page' : undefined}
                   title={item.label}
-                  className="osmo-nav-link cursor-pointer justify-center lg:justify-start"
+                  className="osmo-nav-link relative cursor-pointer justify-center lg:justify-start"
                 >
                   <span
                     className={`osmo-nav-icon ${navIcons === 'theme' ? 'osmo-nav-icon-theme' : ''}`}
@@ -995,6 +1067,12 @@ export default function App() {
                     <Icon className="h-[18px] w-[18px]" strokeWidth={2.5} aria-hidden="true" />
                   </span>
                   <span className="hidden lg:inline">{item.label}</span>
+                  {item.id === 'store' && hasNewThemeUnlock && (
+                    <span
+                      aria-hidden="true"
+                      className="ml-auto hidden h-2.5 w-2.5 rounded-full bg-emerald-500 lg:inline-block"
+                    />
+                  )}
                 </button>
               );
             })}
@@ -1062,11 +1140,19 @@ export default function App() {
                 navigateTab('home');
               }}
               aria-label="Zekimo"
-              className="text-2xl leading-none"
+              className="shrink-0 text-2xl leading-none"
             >
               <OsmoWordmark />
             </a>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
+              <XpCounter
+                xp={activeProfile.xp_total}
+                uiLang={uiLang}
+                nextUnlock={nextThemeUnlock}
+                variant="compact"
+                onClick={openThemeStore}
+                hasNewUnlock={hasNewThemeUnlock}
+              />
               <button
                 type="button"
                 onClick={() => navigateTab('progress')}
@@ -1154,6 +1240,9 @@ export default function App() {
             onOpenDecks={() => navigateTab('decks')}
             onOpenSocial={() => navigateTab('social')}
             onOpenProgress={() => navigateTab('progress')}
+            onOpenThemeStore={openThemeStore}
+            nextThemeUnlock={nextThemeUnlock}
+            hasNewThemeUnlock={hasNewThemeUnlock}
             onOpenAdd={() => setAddOpen(true)}
             decks={activeDecks.filter((d) => !d.is_official)}
             onStartDeck={(deck) => {
@@ -1432,6 +1521,16 @@ export default function App() {
             onChangeDailyGoal={handleChangeDailyGoal}
             onClaimChallenge={handleClaimChallenge}
           />
+        ) : activeTab === 'store' ? (
+          <ThemeStoreView
+            profile={activeProfile}
+            uiLang={uiLang}
+            unlockedThemeIds={unlockedThemeIds}
+            onStartStudying={() => {
+              navigateTab('study');
+              setSessionSeed((s) => s + 1);
+            }}
+          />
         ) : activeTab === 'settings' ? (
           <SettingsView
             uiLang={uiLang}
@@ -1458,6 +1557,9 @@ export default function App() {
             onOpenAccount={() => setAuthModalOpen(true)}
             onOpenFeedback={() => setFeedbackOpen(true)}
             onOpenModeration={isModerator ? () => navigateTab('moderation') : undefined}
+            unlockedThemeIds={unlockedThemeIds}
+            xpTotal={activeProfile.xp_total}
+            onOpenThemeStore={openThemeStore}
             planLabel={
               session
                 ? `${cloudProfile?.plan === 'premium' ? 'Premium' : t(uiLang, 'Free', 'Ücretsiz')}${
@@ -1642,6 +1744,24 @@ export default function App() {
           }}
         />
       )}
+
+      <ThemeUnlockModal
+        entry={unlockQueue[0] ?? null}
+        currentXp={activeProfile.xp_total}
+        uiLang={uiLang}
+        onActivate={() => {
+          const item = unlockQueue[0];
+          if (item) {
+            setVisualTheme(item.theme.id);
+            playSfx('good');
+          }
+          setUnlockQueue((q) => q.slice(1));
+          setHasNewThemeUnlock(false);
+        }}
+        onClose={() => {
+          setUnlockQueue((q) => q.slice(1));
+        }}
+      />
 
       <DonateModal isOpen={donateOpen} onClose={() => setDonateOpen(false)} uiLang={uiLang} />
 

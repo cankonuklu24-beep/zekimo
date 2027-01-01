@@ -1,6 +1,6 @@
 import { baseLang, LOCALES, switchLocale, useLocale } from '../lib/locale';
 import { loc } from '../lib/locale';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, Check, ChevronRight, Sparkles, X } from 'lucide-react';
 import type { CefrLevel, DailyGoalOption, RawVocabEntry, StudyCard, StudyDirection, UiLanguage } from '../types/vocab';
@@ -200,22 +200,53 @@ export function Onboarding({ uiLang, entries, loadingCourses, onChangeUiLang, on
 
   const choices = useMemo(() => COURSES.filter((c) => !c.deckId), []);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onSkip();
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [onSkip]);
+
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col overflow-y-auto bg-[var(--o-page,#ffffff)] dark:bg-slate-950" role="dialog" aria-modal="true" aria-label={t(uiLang, 'Get started with Zekimo', 'Zekimo’ya başla')}>
-      <div className="absolute inset-0 -z-10 bg-white dark:bg-slate-950" aria-hidden="true" />
-      <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-5 pb-8 pt-4">
-        <div className="flex items-center gap-3">
+    <div
+      className="osmo-onboarding-overlay fixed inset-0 z-[60] flex flex-col overflow-x-hidden overflow-y-auto px-3 py-4 sm:items-center sm:justify-center sm:px-6 sm:py-8"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t(uiLang, 'Get started with Zekimo', 'Zekimo’ya başla')}
+    >
+      <div className="va-card mx-auto flex min-h-[min(560px,calc(100dvh-2rem))] w-full max-w-xl flex-col overflow-x-hidden p-5 sm:p-8">
+        <div className="flex shrink-0 items-center gap-3">
           {step !== 'welcome' ? (
-            <button type="button" onClick={back} aria-label={t(uiLang, 'Back', 'Geri')} className="flex h-10 w-10 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+            <button
+              type="button"
+              onClick={back}
+              aria-label={t(uiLang, 'Back', 'Geri')}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+            >
               <ArrowLeft className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
             </button>
           ) : (
-            <span className="h-10 w-10" />
+            <span className="h-10 w-10 shrink-0" aria-hidden="true" />
           )}
-          <div className="h-3 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-            <motion.div className="va-accent-bg h-full rounded-full" animate={{ width: `${progress * 100}%` }} transition={{ type: 'spring', stiffness: 200, damping: 30 }} />
+          <div className="va-inset h-3 flex-1 overflow-hidden rounded-full">
+            <motion.div
+              className="va-accent-bg h-full rounded-full"
+              animate={{ width: `${progress * 100}%` }}
+              transition={{ type: 'spring', stiffness: 220, damping: 28 }}
+            />
           </div>
-          <button type="button" onClick={onSkip} aria-label={t(uiLang, 'Skip setup', 'Kurulumu atla')} className="flex h-10 w-10 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+          <button
+            type="button"
+            onClick={onSkip}
+            aria-label={t(uiLang, 'Dismiss', 'Kapat')}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+          >
             <X className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
           </button>
         </div>
@@ -223,36 +254,48 @@ export function Onboarding({ uiLang, entries, loadingCourses, onChangeUiLang, on
         <AnimatePresence mode="wait">
           <motion.div
             key={step + (step === 'check' ? qIndex : '')}
-            initial={{ opacity: 0, x: 24 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -24 }}
-            transition={{ duration: 0.22 }}
-            className="flex flex-1 flex-col pt-8"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+            className="flex flex-1 flex-col pt-7"
           >
             {step === 'welcome' && (
-              <div className="flex flex-1 flex-col items-center justify-center text-center">
-                <OsmoWordmark className="text-6xl" />
-                <h1 className="mt-6 text-2xl font-extrabold text-slate-900 dark:text-slate-100">
-                  {t(uiLang, 'Learn 10,000 words, a few minutes a day.', 'Günde birkaç dakikayla 10.000 kelime öğren.')}
-                </h1>
-                <p className="mt-2 text-slate-500">{t(uiLang, 'Ready-made flashcards. No account needed.', 'Hazır kartlar. Hesap gerekmiyor.')}</p>
-                <div className="va-inset mt-8 inline-flex p-1">
-                  {LOCALES.map((l) => (
-                    <button
-                      key={l.id}
-                      type="button"
-                      onClick={() => {
-                        void switchLocale(l.id);
-                        onChangeUiLang(baseLang(l.id));
-                      }}
-                      aria-pressed={activeLocale === l.id}
-                      className={`px-3 py-1.5 text-sm font-bold va-radius-xs cursor-pointer ${activeLocale === l.id ? 'va-accent-bg' : 'text-slate-600 dark:text-slate-300'}`}
-                    >
-                      {l.name}
-                    </button>
-                  ))}
+              <div className="flex flex-1 flex-col items-center justify-between text-center">
+                <div className="my-auto flex w-full flex-col items-center py-4">
+                  <OsmoWordmark className="text-5xl sm:text-6xl" />
+                  <div className="mt-6 flex min-h-[92px] max-w-md flex-col justify-center">
+                    <h1 className="text-2xl font-extrabold leading-snug text-slate-900 dark:text-slate-100">
+                      {t(uiLang, 'Learn 10,000 words, a few minutes a day.', 'Günde birkaç dakikayla 10.000 kelime öğren.')}
+                    </h1>
+                    <p className="mt-2 text-sm font-medium text-slate-500 dark:text-slate-400">
+                      {t(uiLang, 'Ready-made flashcards. No account needed.', 'Hazır kartlar. Hesap gerekmiyor.')}
+                    </p>
+                  </div>
+                  <div className="va-inset mt-6 inline-flex max-w-full flex-wrap justify-center gap-1 p-1">
+                    {LOCALES.map((l) => (
+                      <button
+                        key={l.id}
+                        type="button"
+                        onClick={() => {
+                          void switchLocale(l.id);
+                          onChangeUiLang(baseLang(l.id));
+                        }}
+                        aria-pressed={activeLocale === l.id}
+                        className={`px-3 py-1.5 text-sm font-bold va-radius-xs transition-colors cursor-pointer ${
+                          activeLocale === l.id ? 'va-accent-bg' : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {l.name}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <button type="button" onClick={() => setStep('course')} className="va-btn-primary mt-auto w-full px-6 py-3.5 text-base uppercase tracking-wide cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setStep('course')}
+                  className="va-btn-primary mt-6 w-full px-6 py-3.5 text-base font-extrabold uppercase tracking-wide cursor-pointer"
+                >
                   {t(uiLang, 'Get started', 'Başlayalım')}
                 </button>
               </div>
@@ -260,8 +303,10 @@ export function Onboarding({ uiLang, entries, loadingCourses, onChangeUiLang, on
 
             {step === 'course' && (
               <div className="flex flex-1 flex-col">
-                <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">{t(uiLang, 'What do you want to learn?', 'Ne öğrenmek istiyorsun?')}</h1>
-                <div className="mt-6 grid grid-cols-2 gap-3">
+                <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">
+                  {t(uiLang, 'What do you want to learn?', 'Ne öğrenmek istiyorsun?')}
+                </h1>
+                <div className="mt-5 grid max-h-[55dvh] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3">
                   {choices.map((c) => (
                     <button
                       key={c.id}
@@ -272,12 +317,18 @@ export function Onboarding({ uiLang, entries, loadingCourses, onChangeUiLang, on
                         setLevel(noLevels ? 'ALL' : 'A1');
                         setStep(noLevels ? 'goal' : 'know');
                       }}
-                      className="va-subcard flex flex-col items-center gap-2 p-5 cursor-pointer"
+                      className="va-subcard flex flex-col items-center gap-2 p-4 cursor-pointer"
                     >
-                      <span className="flex h-16 w-16 items-center justify-center rounded-2xl text-3xl" style={{ backgroundColor: c.bg, color: c.ink, fontFamily: COURSE_GLYPH_FONT, fontWeight: 900 }} aria-hidden="true">
+                      <span
+                        className="flex h-14 w-14 items-center justify-center rounded-2xl text-3xl"
+                        style={{ backgroundColor: c.bg, color: c.ink, fontFamily: COURSE_GLYPH_FONT, fontWeight: 900 }}
+                        aria-hidden="true"
+                      >
                         {c.glyph}
                       </span>
-                      <span className="text-base font-extrabold text-slate-900 dark:text-slate-100">{loc(c.title[uiLang])}</span>
+                      <span className="text-center text-sm font-extrabold text-slate-900 sm:text-base dark:text-slate-100">
+                        {loc(c.title[uiLang])}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -287,12 +338,12 @@ export function Onboarding({ uiLang, entries, loadingCourses, onChangeUiLang, on
             {step === 'know' && course && (
               <div className="flex flex-1 flex-col">
                 <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">
-                  {t(uiLang, `How much ${course.title.en} do you know?`, `Ne kadar ${course.title.tr} biliyorsun?`)}
+                  {t(uiLang, `How much ${loc(course.title.en)} do you know?`, `Ne kadar ${course.title.tr} biliyorsun?`)}
                 </h1>
                 <div className="mt-6 space-y-3">
                   <button type="button" onClick={() => { setLevel('A1'); setStep('goal'); }} className="va-subcard w-full p-4 text-left cursor-pointer">
                     <span className="block font-extrabold text-slate-900 dark:text-slate-100">{t(uiLang, 'I’m new to it', 'Yeni başlıyorum')}</span>
-                    <span className="block text-sm text-slate-500">{t(uiLang, 'Start with the most common words', 'En sık kullanılan kelimelerle başla')}</span>
+                    <span className="block text-sm text-slate-500 dark:text-slate-400">{t(uiLang, 'Start with the most common words', 'En sık kullanılan kelimelerle başla')}</span>
                   </button>
                   <button
                     type="button"
@@ -301,7 +352,7 @@ export function Onboarding({ uiLang, entries, loadingCourses, onChangeUiLang, on
                     className="va-subcard w-full p-4 text-left disabled:opacity-60 cursor-pointer"
                   >
                     <span className="block font-extrabold text-slate-900 dark:text-slate-100">{t(uiLang, 'I know some — check my level', 'Biraz biliyorum — seviyemi ölç')}</span>
-                    <span className="block text-sm text-slate-500">
+                    <span className="block text-sm text-slate-500 dark:text-slate-400">
                       {loadingCourses.includes(course.id)
                         ? t(uiLang, 'Loading words…', 'Kelimeler yükleniyor…')
                         : t(uiLang, 'About 10 quick questions', 'Yaklaşık 10 kısa soru')}
@@ -313,7 +364,7 @@ export function Onboarding({ uiLang, entries, loadingCourses, onChangeUiLang, on
 
             {step === 'check' && questions[qIndex] && (
               <div className="flex flex-1 flex-col">
-                <p className="text-sm font-bold text-slate-500">
+                <p className="text-sm font-bold text-slate-500 dark:text-slate-400">
                   {t(uiLang, 'What does this mean?', 'Bu ne demek?')}
                 </p>
                 <h1 className="mt-6 text-center text-4xl font-black text-slate-900 dark:text-slate-100">{questions[qIndex].card.promptWord}</h1>
@@ -326,7 +377,7 @@ export function Onboarding({ uiLang, entries, loadingCourses, onChangeUiLang, on
                         key={opt}
                         type="button"
                         onClick={() => answer(opt)}
-                        className={`min-h-[64px] rounded-xl border-2 border-b-4 px-3 py-2 text-left text-base font-bold cursor-pointer ${
+                        className={`min-h-[64px] rounded-xl border-2 border-b-4 px-3 py-2 text-left text-base font-bold transition-colors cursor-pointer ${
                           state === 'right'
                             ? 'border-emerald-500 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-100'
                             : state === 'wrong'
@@ -339,7 +390,7 @@ export function Onboarding({ uiLang, entries, loadingCourses, onChangeUiLang, on
                     );
                   })}
                 </div>
-                <button type="button" onClick={() => answer('__skip__')} className="mt-6 text-sm font-bold text-slate-500 underline-offset-2 hover:underline cursor-pointer">
+                <button type="button" onClick={() => answer('__skip__')} className="mt-6 text-sm font-bold text-slate-500 underline-offset-2 hover:underline dark:text-slate-400 cursor-pointer">
                   {t(uiLang, 'I don’t know', 'Bilmiyorum')}
                 </button>
               </div>
@@ -354,7 +405,7 @@ export function Onboarding({ uiLang, entries, loadingCourses, onChangeUiLang, on
                   </p>
                 )}
                 <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">{t(uiLang, 'Pick a daily goal', 'Günlük hedef seç')}</h1>
-                <p className="mt-1 text-sm text-slate-500">{t(uiLang, 'You can change it any time.', 'İstediğin zaman değiştirebilirsin.')}</p>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{t(uiLang, 'You can change it any time.', 'İstediğin zaman değiştirebilirsin.')}</p>
                 <div className="mt-6 space-y-2.5">
                   {goals.map((g) => (
                     <button
@@ -367,7 +418,7 @@ export function Onboarding({ uiLang, entries, loadingCourses, onChangeUiLang, on
                       className="va-subcard flex w-full items-center justify-between p-4 text-left cursor-pointer"
                     >
                       <span className="font-extrabold text-slate-900 dark:text-slate-100">{g.label}</span>
-                      <span className="text-sm font-semibold text-slate-500">{g.sub}</span>
+                      <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">{g.sub}</span>
                     </button>
                   ))}
                 </div>
