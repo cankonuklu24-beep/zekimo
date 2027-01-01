@@ -154,6 +154,76 @@ export function WidgetMiniPreview({
     );
   }
 
+  if (widgetId === 'activity-combo') {
+    const bars = [
+      { m: 14, r: 6, n: 18 },
+      { m: 24, r: 4, n: 14 },
+      { m: 18, r: 10, n: 22 },
+      { m: 32, r: 5, n: 12 },
+      { m: 26, r: 8, n: 20 },
+      { m: 40, r: 6, n: 16 },
+      { m: 30, r: 4, n: 24 },
+      { m: 46, r: 8, n: 14 },
+    ];
+    return (
+      <div className={`relative flex ${heightClass} w-full flex-col justify-between overflow-hidden rounded-xl border border-slate-200/80 bg-white/90 p-3 dark:border-slate-700 dark:bg-slate-900/90`}>
+        <div className="flex items-center justify-between text-[9px] font-extrabold opacity-75">
+          <span>ACTIVITY</span>
+          <span className="rounded px-1.5 py-0.5 text-[8px] va-accent-bg">Type</span>
+        </div>
+        <div className="relative flex h-16 items-end gap-1.5">
+          {bars.map((b, i) => (
+            <div key={i} className="flex h-full flex-1 flex-col justify-end gap-[1px]">
+              <div className="w-full rounded-t-xs bg-[#f97316]" style={{ height: `${b.n}%` }} />
+              <div className="w-full bg-[#ef6351]" style={{ height: `${b.r}%` }} />
+              <div className="w-full bg-[#84cc16]" style={{ height: `${b.m}%` }} />
+            </div>
+          ))}
+          <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full">
+            <path d="M 4 36 C 30 30, 62 18, 96 4" fill="none" stroke="var(--va-accent)" strokeWidth="2" />
+            <line x1="0" y1="22" x2="100" y2="22" stroke="currentColor" strokeOpacity="0.35" strokeDasharray="3 3" strokeWidth="1" />
+          </svg>
+        </div>
+      </div>
+    );
+  }
+
+  if (widgetId === 'cards-donut') {
+    return (
+      <div className={`relative flex ${heightClass} w-full items-center justify-around overflow-hidden rounded-xl border border-slate-200/80 bg-white/90 p-3 dark:border-slate-700 dark:bg-slate-900/90`}>
+        <svg viewBox="0 0 80 80" className="h-20 w-20 -rotate-90">
+          <circle cx="40" cy="40" r="28" fill="none" stroke="#3b82f6" strokeWidth="12" strokeDasharray="74 102" />
+          <circle cx="40" cy="40" r="28" fill="none" stroke="#a3e635" strokeWidth="12" strokeDasharray="48 128" strokeDashoffset="-76" />
+          <circle cx="40" cy="40" r="28" fill="none" stroke="#16a34a" strokeWidth="12" strokeDasharray="48 128" strokeDashoffset="-126" />
+        </svg>
+        <div className="space-y-1 text-[9px] font-bold">
+          <div className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#3b82f6]" />New</div>
+          <div className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#a3e635]" />Learning</div>
+          <div className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#16a34a]" />Mature</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (widgetId === 'retention-curve') {
+    return (
+      <div className={`relative flex ${heightClass} w-full flex-col justify-between overflow-hidden rounded-xl border border-slate-200/80 bg-white/90 p-3 dark:border-slate-700 dark:bg-slate-900/90`}>
+        <div className="flex items-center justify-between text-[9px] font-extrabold opacity-75">
+          <span>RETENTION</span>
+          <span>92%</span>
+        </div>
+        <svg viewBox="0 0 120 48" preserveAspectRatio="none" className="h-16 w-full">
+          {[14, 24, 18, 30, 22, 16, 26, 20].map((vh, i) => (
+            <rect key={i} x={i * 15 + 3} y={48 - vh} width="7" height={vh} rx="1" fill="currentColor" fillOpacity="0.12" />
+          ))}
+          <path d="M 4 22 C 30 16, 65 20, 116 10 L 116 48 L 4 48 Z" fill="#15803d" fillOpacity="0.14" />
+          <path d="M 4 22 C 30 16, 65 20, 116 10" fill="none" stroke="#15803d" strokeWidth="2.2" />
+          <path d="M 4 30 C 35 24, 70 28, 116 18" fill="none" stroke="#84cc16" strokeWidth="2" />
+        </svg>
+      </div>
+    );
+  }
+
   // Study Calendar (3 × 4)
   const warm = ['rgba(115,102,92,0.28)', '#6f4a28', '#a86728', '#d98c2b', '#f6c244'];
   return (

@@ -35,7 +35,7 @@ import { usePrefs } from '../lib/prefs';
 import { COURSE_POSTERS } from './CoursePosters';
 import { KANA_DECK_ID, isReadingKind, isScriptLanguage } from '../lib/scriptCourses';
 import { COURSE_ICON, deckIconUrl, iconUrl, pin, pinKey, unpin, usePins } from '../lib/pins';
-import type { UserHourlyActivityMap } from '../lib/activityLog';
+import type { UserDailyBreakdownMap, UserHourlyActivityMap } from '../lib/activityLog';
 import type { DashboardWidgetId } from '../lib/widgetStore';
 import { DashboardSection } from './widgets/DashboardSection';
 
@@ -368,8 +368,11 @@ interface HomeViewProps {
   onOpenAdd: () => void;
   /** Your decks (made by you or added from Community) that can be pinned to Home */
   decks: VocabularyDeck[];
+  /** All available decks (including official) for the Cards donut widget selector */
+  allDecks: VocabularyDeck[];
   onStartDeck: (deck: VocabularyDeck) => void;
   hourlyBuckets: UserHourlyActivityMap;
+  dailyBreakdown: UserDailyBreakdownMap;
   activeWidgets: DashboardWidgetId[];
   unlockedWidgetIds: DashboardWidgetId[];
   onChangeDashboardWidgets: (next: DashboardWidgetId[]) => void;
@@ -393,8 +396,10 @@ export function HomeView({
   onOpenAdd,
   onOpenSocial,
   decks,
+  allDecks,
   onStartDeck,
   hourlyBuckets,
+  dailyBreakdown,
   activeWidgets,
   unlockedWidgetIds,
   onChangeDashboardWidgets,
@@ -498,67 +503,63 @@ export function HomeView({
   }, [dailyStats, uiLang]);
 
   const sidePanel = (
-    <div className="space-y-4">
-      {/* Streak */}
-      <button type="button" onClick={onOpenProgress} className="va-card block w-full p-4 text-left cursor-pointer">
-        <div className="flex items-center gap-3">
-          <Flame
-            className={`h-9 w-9 ${goalDoneToday ? 'text-orange-500' : 'text-slate-300 dark:text-slate-600'}`}
-            fill="currentColor"
-            aria-hidden="true"
-          />
-          <p
-            className="text-3xl font-black leading-none text-slate-900 dark:text-slate-100 tabular-nums"
-            aria-label={t(uiLang, `${streak} day streak`, `${streak} günlük seri`)}
-          >
-            {streak}
-          </p>
-          {goalDoneToday && <Check className="ml-auto h-6 w-6 text-emerald-500" strokeWidth={3} aria-hidden="true" />}
-        </div>
-        <ol className="mt-4 flex justify-between" aria-label={t(uiLang, 'Last 7 days', 'Son 7 gün')}>
-          {week.map((day) => (
-            <li key={day.key} className="flex flex-col items-center gap-1">
-              <span
-                className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-xs font-black ${
-                  day.done
-                    ? 'border-orange-500 bg-orange-500 text-white'
-                    : day.studied
-                      ? 'border-orange-300 text-orange-500'
-                      : 'border-slate-200 text-slate-300 dark:border-slate-700 dark:text-slate-600'
-                }`}
-              >
-                {day.done ? <Check className="h-4 w-4" strokeWidth={3.5} aria-hidden="true" /> : day.studied ? '•' : ''}
-              </span>
-              <span className={`text-xs font-extrabold ${day.isToday ? 'text-orange-500' : 'text-slate-400'}`}>
-                {day.label}
-              </span>
-            </li>
-          ))}
-        </ol>
-      </button>
-
-    </div>
+    <button type="button" onClick={onOpenProgress} className="va-card block h-full w-full p-3.5 text-left cursor-pointer">
+      <div className="flex items-center gap-2.5">
+        <Flame
+          className={`h-7 w-7 ${goalDoneToday ? 'text-orange-500' : 'text-slate-300 dark:text-slate-600'}`}
+          fill="currentColor"
+          aria-hidden="true"
+        />
+        <p
+          className="text-2xl font-black leading-none text-slate-900 dark:text-slate-100 tabular-nums"
+          aria-label={t(uiLang, `${streak} day streak`, `${streak} günlük seri`)}
+        >
+          {streak}
+        </p>
+        {goalDoneToday && <Check className="ml-auto h-5 w-5 text-emerald-500" strokeWidth={3} aria-hidden="true" />}
+      </div>
+      <ol className="mt-2.5 flex justify-between" aria-label={t(uiLang, 'Last 7 days', 'Son 7 gün')}>
+        {week.map((day) => (
+          <li key={day.key} className="flex flex-col items-center gap-0.5">
+            <span
+              className={`flex h-6 w-6 items-center justify-center rounded-full border-2 text-[10px] font-black ${
+                day.done
+                  ? 'border-orange-500 bg-orange-500 text-white'
+                  : day.studied
+                    ? 'border-orange-300 text-orange-500'
+                    : 'border-slate-200 text-slate-300 dark:border-slate-700 dark:text-slate-600'
+              }`}
+            >
+              {day.done ? <Check className="h-3 w-3" strokeWidth={3.5} aria-hidden="true" /> : day.studied ? '•' : ''}
+            </span>
+            <span className={`text-[10px] font-extrabold ${day.isToday ? 'text-orange-500' : 'text-slate-400'}`}>
+              {day.label}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </button>
   );
 
-  // The one thing to do today: big, first, and the only bright button on the page
+  // Compact hero bar so the entire default desktop dashboard fits above the fold without scrolling
   const current = COURSES.find((c) => c.id === courseIdForDirection(profile.preferred_direction)) ?? COURSES[0];
   const hero = (
-    <section className="va-card p-4 sm:p-6">
-      <div className="flex items-center gap-4">
-        <img src={iconUrl(COURSE_ICON[current.id])} alt="" className="h-14 w-14 shrink-0 sm:h-20 sm:w-20" />
+    <section className="va-card flex h-full flex-col justify-center p-3.5 sm:px-5 sm:py-4">
+      <div className="flex items-center gap-3.5">
+        <img src={iconUrl(COURSE_ICON[current.id])} alt="" className="h-12 w-12 shrink-0 sm:h-14 sm:w-14" />
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-2 truncate text-xl font-black text-slate-900 sm:text-3xl dark:text-slate-100">
+          <p className="flex items-center gap-2 truncate text-lg font-black text-slate-900 sm:text-2xl dark:text-slate-100">
             {loc(current.title[uiLang])}
-            {goalDoneToday && <Check className="h-6 w-6 shrink-0 text-emerald-500" strokeWidth={3} aria-hidden="true" />}
+            {goalDoneToday && <Check className="h-5 w-5 shrink-0 text-emerald-500" strokeWidth={3} aria-hidden="true" />}
           </p>
-          <div className="mt-2 flex items-center gap-3">
-            <div className="h-3 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+          <div className="mt-1.5 flex items-center gap-2.5">
+            <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
               <div
                 className="va-accent-bg h-full rounded-full transition-[width] duration-500"
                 style={{ width: `${Math.max(dailyPct, 4)}%` }}
               />
             </div>
-            <span className="shrink-0 text-sm font-extrabold text-slate-500 tabular-nums">
+            <span className="shrink-0 text-xs font-extrabold text-slate-500 tabular-nums">
               {Math.min(uniqueToday, dailyThreshold)}/{dailyThreshold}
             </span>
           </div>
@@ -566,16 +567,16 @@ export function HomeView({
         <button
           type="button"
           onClick={onContinue}
-          className="va-btn-primary hidden shrink-0 items-center justify-center gap-2 px-7 py-4 text-base font-black uppercase tracking-wide sm:inline-flex cursor-pointer"
+          className="va-btn-primary hidden shrink-0 items-center justify-center gap-2 px-5 py-3 text-sm font-black uppercase tracking-wide sm:inline-flex cursor-pointer"
         >
-          <Play className="h-5 w-5" fill="currentColor" aria-hidden="true" />
+          <Play className="h-4 w-4" fill="currentColor" aria-hidden="true" />
           {uniqueToday > 0 ? t(uiLang, 'Keep going', 'Devam et') : t(uiLang, 'Start', 'Başla')}
         </button>
       </div>
       <button
         type="button"
         onClick={onContinue}
-        className="va-btn-primary mt-4 inline-flex w-full items-center justify-center gap-2 px-4 py-3 text-sm font-black uppercase tracking-wide sm:hidden cursor-pointer"
+        className="va-btn-primary mt-3 inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 text-sm font-black uppercase tracking-wide sm:hidden cursor-pointer"
       >
         <Play className="h-4 w-4" fill="currentColor" aria-hidden="true" />
         {uniqueToday > 0 ? t(uiLang, 'Keep going', 'Devam et') : t(uiLang, 'Start', 'Başla')}
@@ -596,120 +597,143 @@ export function HomeView({
       return deck ? { key, kind: 'deck' as const, deck } : null;
     })
     .filter((x): x is NonNullable<typeof x> => Boolean(x));
-  const slotCount = pinnedItems.length + 1 + ((pinnedItems.length + 1) % 2);
   const unpinnedCourses = COURSES.filter((c) => !pins.includes(pinKey('course', c.id)));
   const unpinnedDecks = decks.filter((d) => !pins.includes(pinKey('deck', d.id)));
 
   return (
-    <div>
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
-      <div className="min-w-0 space-y-4 sm:space-y-6">
+    <div className="space-y-4">
+      {/* Row 1: Compact Hero + 7-day Streak */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_272px] lg:items-stretch">
         {hero}
-        <div className="hidden sm:block lg:hidden">{sidePanel}</div>
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="text-lg text-slate-900 sm:text-2xl dark:text-slate-100">{t(uiLang, 'Your courses', 'Kursların')}</h1>
-          <button
-            type="button"
-            onClick={onOpenAdd}
-            className="va-btn-secondary inline-flex items-center gap-1 px-3.5 py-1.5 text-sm cursor-pointer va-radius-sm"
-          >
-            <Plus className="h-4 w-4" strokeWidth={3} aria-hidden="true" />
-            {t(uiLang, 'Add', 'Ekle')}
-          </button>
-        </div>
-        {pinnedItems.length === 0 && (
-          <div className="va-card space-y-3 p-4">
-            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-              {t(uiLang, 'Keep your favourite courses here. Tap one to add it:', 'Sık kullandığın kursları burada tut. Eklemek için birine dokun:')}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {COURSES.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => pin(pinKey('course', c.id))}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/70 py-1 pl-1 pr-3 text-xs font-bold text-slate-700 hover:border-[var(--va-accent)] dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200 cursor-pointer"
-                >
-                  <img src={iconUrl(COURSE_ICON[c.id])} alt="" className="h-6 w-6" />
-                  {loc(c.title[uiLang])}
-                </button>
-              ))}
-            </div>
+        <div>{sidePanel}</div>
+      </div>
+
+      {/* Row 2: Compact Horizontal Courses Strip */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-base font-extrabold text-slate-900 sm:text-lg dark:text-slate-100">
+            {t(uiLang, 'Your courses', 'Kursların')}
+          </h1>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenSocial}
+              className="va-btn-secondary inline-flex items-center gap-1.5 px-3 py-1 text-xs font-extrabold cursor-pointer va-radius-sm"
+            >
+              <BookOpen className="h-3.5 w-3.5 va-accent-text" aria-hidden="true" />
+              {t(uiLang, 'Library', 'Kütüphane')}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenAdd}
+              className="va-btn-secondary inline-flex items-center gap-1 px-3 py-1 text-xs font-extrabold cursor-pointer va-radius-sm"
+            >
+              <Plus className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />
+              {t(uiLang, 'Add', 'Ekle')}
+            </button>
           </div>
-        )}
-        {/* the "+" boxes are always there, even before anything is pinned */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-          {Array.from({ length: slotCount }, (_, i) => {
-            const item = pinnedItems[i];
-            if (!item) {
-              return (
-                <button
-                  key={`empty-${i}`}
-                  type="button"
-                  onClick={() => setPicking(true)}
-                  aria-label={t(uiLang, 'Add to Home', 'Ana sayfaya ekle')}
-                  className="osmo-slot flex aspect-square items-center justify-center rounded-3xl border-2 border-dashed border-slate-300/80 text-slate-400 transition-colors hover:border-[var(--va-accent)] hover:text-[var(--va-accent)] cursor-pointer dark:border-slate-600"
-                >
-                  <Plus className="h-10 w-10" strokeWidth={2.5} aria-hidden="true" />
-                </button>
-              );
-            }
-            const title = item.kind === 'course' ? loc(item.course.title[uiLang]) : item.deck.title;
-            const icon = item.kind === 'course' ? iconUrl(COURSE_ICON[item.course.id]) : deckIconUrl(item.deck.id);
-            const sub =
-              item.kind === 'course'
-                ? `${(wordCounts[item.course.id] ?? 0).toLocaleString(uiLang === 'tr' ? 'tr-TR' : 'en-US')}`
-                : `${item.deck.sense_ids.length}`;
-            const loading = item.kind === 'course' && loadingCourses.includes(item.course.id);
-            return (
-              <div key={item.key} className="group relative">
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={() =>
-                    item.kind === 'course' ? onStartCourse(item.course.direction, item.course.deckId) : onStartDeck(item.deck)
-                  }
-                  className="va-card flex aspect-square w-full flex-col items-center justify-center gap-2 p-3 text-center transition-transform hover:-translate-y-1 active:scale-95 cursor-pointer"
-                >
-                  <img src={icon} alt="" className="h-14 w-14 sm:h-16 sm:w-16" draggable={false} />
-                  <span className="line-clamp-2 text-base font-extrabold text-slate-900 sm:text-lg dark:text-slate-100">{title}</span>
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-500">
-                    <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                    {loading ? '…' : sub}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => unpin(item.key)}
-                  aria-label={t(uiLang, `Remove ${title} from Home`, `${title} ana sayfadan kaldır`)}
-                  title={t(uiLang, 'Remove from Home', 'Ana sayfadan kaldır')}
-                  className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-slate-900/10 text-slate-500 opacity-70 transition-opacity hover:bg-rose-500 hover:text-white group-hover:opacity-100 cursor-pointer dark:bg-white/10"
-                >
-                  <X className="h-4 w-4" strokeWidth={3} aria-hidden="true" />
-                </button>
-              </div>
-            );
-          })}
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenSocial}
-          className="va-card flex w-full items-center gap-3 p-4 text-left cursor-pointer"
-        >
-          <img src={iconUrl('1f4da')} alt="" className="h-11 w-11 shrink-0" />
-          <span className="min-w-0 flex-1">
-            <span className="block font-extrabold text-slate-900 dark:text-slate-100">{t(uiLang, 'Library', 'Kütüphane')}</span>
-            <span className="mt-0.5 flex items-center gap-2" aria-hidden="true">
-              <img src={iconUrl('1f9b4')} alt="" className="h-4 w-4" />
-              <img src={iconUrl('1f4aa')} alt="" className="h-4 w-4" />
-              <img src={iconUrl('1f52c')} alt="" className="h-4 w-4" />
-              <img src={iconUrl('1f393')} alt="" className="h-4 w-4" />
+        {pinnedItems.length === 0 ? (
+          <div className="va-card flex flex-wrap items-center gap-1.5 p-3">
+            <span className="mr-1 text-xs font-bold text-slate-500 dark:text-slate-400">
+              {t(uiLang, 'Pin a course:', 'Kurs sabitle:')}
             </span>
-          </span>
-          <ChevronRight className="h-5 w-5 text-slate-400" aria-hidden="true" />
-        </button>
+            {COURSES.slice(0, 8).map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => pin(pinKey('course', c.id))}
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/70 py-1 pl-1 pr-2.5 text-xs font-bold text-slate-700 hover:border-[var(--va-accent)] dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200 cursor-pointer"
+              >
+                <img src={iconUrl(COURSE_ICON[c.id])} alt="" className="h-5 w-5" />
+                {loc(c.title[uiLang])}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setPicking(true)}
+              aria-label={t(uiLang, 'Add to Home', 'Ana sayfaya ekle')}
+              className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-xs font-bold text-slate-500 hover:border-[var(--va-accent)] hover:text-[var(--va-accent)] cursor-pointer dark:border-slate-600"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              {t(uiLang, 'More', 'Diğer')}
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+            {pinnedItems.map((item) => {
+              const title = item.kind === 'course' ? loc(item.course.title[uiLang]) : item.deck.title;
+              const icon = item.kind === 'course' ? iconUrl(COURSE_ICON[item.course.id]) : deckIconUrl(item.deck.id);
+              const sub =
+                item.kind === 'course'
+                  ? `${(wordCounts[item.course.id] ?? 0).toLocaleString(uiLang === 'tr' ? 'tr-TR' : 'en-US')}`
+                  : `${item.deck.sense_ids.length}`;
+              const loading = item.kind === 'course' && loadingCourses.includes(item.course.id);
+              return (
+                <div key={item.key} className="group relative">
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() =>
+                      item.kind === 'course'
+                        ? onStartCourse(item.course.direction, item.course.deckId)
+                        : onStartDeck(item.deck)
+                    }
+                    className="va-card flex h-[64px] w-full items-center gap-3 px-3 text-left transition-transform hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
+                  >
+                    <img src={icon} alt="" className="h-9 w-9 shrink-0" draggable={false} />
+                    <div className="min-w-0 flex-1 pr-5">
+                      <span className="block truncate text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                        {title}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500">
+                        <Layers className="h-3 w-3" aria-hidden="true" />
+                        {loading ? '…' : sub}
+                      </span>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => unpin(item.key)}
+                    aria-label={t(uiLang, `Remove ${title} from Home`, `${title} ana sayfadan kaldır`)}
+                    title={t(uiLang, 'Remove from Home', 'Ana sayfadan kaldır')}
+                    className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/10 text-slate-500 opacity-0 transition-opacity hover:bg-rose-500 hover:text-white group-hover:opacity-100 cursor-pointer dark:bg-white/10"
+                  >
+                    <X className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setPicking(true)}
+              aria-label={t(uiLang, 'Add to Home', 'Ana sayfaya ekle')}
+              className="osmo-slot flex h-[64px] items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-slate-300/80 text-xs font-extrabold text-slate-400 transition-colors hover:border-[var(--va-accent)] hover:text-[var(--va-accent)] cursor-pointer dark:border-slate-600"
+            >
+              <Plus className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
+              <span>{t(uiLang, 'Add', 'Ekle')}</span>
+            </button>
+          </div>
+        )}
       </div>
+
+      {/* Row 3: Customizable Analytics Dashboard (fits above the fold in default mode) */}
+      <DashboardSection
+        uiLang={uiLang}
+        dailyStats={dailyStats}
+        hourlyBuckets={hourlyBuckets}
+        dailyBreakdown={dailyBreakdown}
+        srsMap={srsMap}
+        decks={allDecks}
+        entries={entries}
+        streak={streak}
+        activeWidgets={activeWidgets}
+        unlockedWidgetIds={unlockedWidgetIds}
+        onChangeWidgets={onChangeDashboardWidgets}
+        onRestoreDefaults={onRestoreDefaultWidgets}
+        onOpenWidgetStore={onOpenWidgetStore}
+      />
 
       {picking && (
         <div
@@ -781,24 +805,6 @@ export function HomeView({
           </div>
         </div>
       )}
-
-      <aside className="hidden lg:block">
-        <div className="sticky top-8">{sidePanel}</div>
-      </aside>
-    </div>
-
-    <DashboardSection
-      uiLang={uiLang}
-      dailyStats={dailyStats}
-      hourlyBuckets={hourlyBuckets}
-      srsMap={srsMap}
-      streak={streak}
-      activeWidgets={activeWidgets}
-      unlockedWidgetIds={unlockedWidgetIds}
-      onChangeWidgets={onChangeDashboardWidgets}
-      onRestoreDefaults={onRestoreDefaultWidgets}
-      onOpenWidgetStore={onOpenWidgetStore}
-    />
     </div>
   );
 }

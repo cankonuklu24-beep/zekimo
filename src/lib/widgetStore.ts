@@ -1,21 +1,28 @@
 import { ensureMonotonicXp } from './themeStore';
 
 export type DashboardWidgetId =
+  | 'kpi-summary'
   | 'study-activity'
   | 'study-hours-month'
-  | 'kpi-summary'
+  | 'cards-donut'
   | 'activity-heatmap'
+  | 'activity-combo'
   | 'study-clock'
+  | 'retention-curve'
   | 'study-calendar';
 
 export const UNLOCKED_WIDGETS_KEY = 'osmo_unlocked_widgets_v1';
 export const CELEBRATED_WIDGETS_KEY = 'osmo_celebrated_widgets_v1';
 export const DASHBOARD_WIDGETS_KEY = 'osmo_dashboard_widgets_v1';
 
-/** Default widgets enabled automatically for every new user. */
+/**
+ * Compact, high-value default dashboard composition designed to fit on a standard
+ * desktop display without vertical scrolling (1 compact 4-KPI strip + 1 compact
+ * two-column Study Activity overview).
+ */
 export const DEFAULT_DASHBOARD_WIDGETS: DashboardWidgetId[] = [
+  'kpi-summary',
   'study-activity',
-  'study-hours-month',
 ];
 
 /**
@@ -23,11 +30,14 @@ export const DEFAULT_DASHBOARD_WIDGETS: DashboardWidgetId[] = [
  * XP is NEVER spent — reaching a threshold permanently unlocks the widget.
  */
 export const WIDGET_UNLOCK_REQUIREMENTS: Record<DashboardWidgetId, number> = {
+  'kpi-summary': 0,
   'study-activity': 0,
   'study-hours-month': 0,
-  'kpi-summary': 500,
+  'cards-donut': 750,
   'activity-heatmap': 1000,
+  'activity-combo': 1500,
   'study-clock': 2000,
+  'retention-curve': 2500,
   'study-calendar': 3000,
 };
 
@@ -44,40 +54,52 @@ export interface DashboardWidgetMeta {
 
 export const DASHBOARD_WIDGET_CATALOG: DashboardWidgetMeta[] = [
   {
-    id: 'study-activity',
-    nameEn: 'Study Activity',
-    nameTr: 'Çalışma Aktivitesi',
-    taglineEn: 'Hourly bars · Streak flame · Annual grid',
-    taglineTr: 'Saatlik çubuklar · Seri alevi · Yıllık ızgara',
-    descriptionEn:
-      'Your daily hourly card chart, centered streak counter and GitHub-style annual contribution grid in one vertical view.',
-    descriptionTr:
-      'Günlük saatlik kart grafiğin, ortalanmış seri sayacın ve yıllık katkı ızgaran tek bir dikey kartta.',
-    accent: '#f97316',
-  },
-  {
-    id: 'study-hours-month',
-    nameEn: 'Study Hours by Month',
-    nameTr: 'Aylık Çalışma Süresi',
-    taglineEn: 'Warm espresso columns · Busiest month',
-    taglineTr: 'Sıcak espresso sütunlar · En yoğun ay',
-    descriptionEn:
-      'Monthly study duration columns with pastel cream, sage and peach gradients plus an automatic busiest-month insight.',
-    descriptionTr:
-      'Krem, adaçayı ve şeftali geçişli aylık çalışma süresi sütunları ve otomatik en yoğun ay özeti.',
-    accent: '#c2845c',
-  },
-  {
     id: 'kpi-summary',
     nameEn: 'KPI Summary',
     nameTr: 'Özet İstatistikler',
     taglineEn: 'Studied · Time · Pace · 5-star retention',
     taglineTr: 'Çalışılan · Süre · Hız · 5 yıldız akılda kalma',
     descriptionEn:
-      'Four equal-width glassmorphic cards tracking total cards studied, duration, seconds per card and estimated retention.',
+      'Four equal-width glassmorphic cards tracking total cards studied, decimal minutes, pace per card and 5-star retention.',
     descriptionTr:
-      'Toplam kart, çalışma süresi, kart başına hız ve tahmini akılda kalma oranını gösteren dört cam kart.',
-    accent: '#0ea5e9',
+      'Toplam kart, ondalıklı çalışma süresi, kart başı hız ve 5 yıldızlı akılda kalma oranını gösteren dört cam kart.',
+    accent: '#14b8a6',
+  },
+  {
+    id: 'study-activity',
+    nameEn: 'Study Activity',
+    nameTr: 'Çalışma Aktivitesi',
+    taglineEn: 'Hourly bars · Streak flame · Annual grid',
+    taglineTr: 'Saatlik çubuklar · Seri alevi · Yıllık ızgara',
+    descriptionEn:
+      'Your daily hourly card chart, streak flame and Monday-aligned annual contribution grid in one cohesive overview.',
+    descriptionTr:
+      'Günlük saatlik kart grafiğin, seri alevin ve gerçek takvime hizalı yıllık katkı ızgaran tek kartta.',
+    accent: '#f97316',
+  },
+  {
+    id: 'study-hours-month',
+    nameEn: 'Study Hours by Month',
+    nameTr: 'Aylık Çalışma Süresi',
+    taglineEn: 'Pastel monthly columns · Busiest month',
+    taglineTr: 'Pastel aylık sütunlar · En yoğun ay',
+    descriptionEn:
+      'Monthly study duration columns with soft cream, sage and peach gradients plus an automatic busiest-month insight.',
+    descriptionTr:
+      'Krem, adaçayı ve şeftali geçişli aylık çalışma süresi sütunları ve otomatik en yoğun ay özeti.',
+    accent: '#c2845c',
+  },
+  {
+    id: 'cards-donut',
+    nameEn: 'Cards',
+    nameTr: 'Kart Dağılımı',
+    taglineEn: 'Deck donut chart · New · Learning · Mature',
+    taglineTr: 'Deste halka grafiği · Yeni · Öğrenilen · Olgun',
+    descriptionEn:
+      'Compact donut chart displaying the exact distribution of New, Learning and Mature cards in any deck you select.',
+    descriptionTr:
+      'Seçtiğin destedeki Yeni, Öğrenilen ve Olgun kartların dağılımını gösteren kompakt halka grafik.',
+    accent: '#3b82f6',
   },
   {
     id: 'activity-heatmap',
@@ -92,16 +114,40 @@ export const DASHBOARD_WIDGET_CATALOG: DashboardWidgetMeta[] = [
     accent: '#14b8a6',
   },
   {
+    id: 'activity-combo',
+    nameEn: 'Activity',
+    nameTr: 'Detaylı Aktivite',
+    taglineEn: 'Stacked daily bars · Cumulative trend · Average',
+    taglineTr: 'Yığılmış günlük çubuklar · Kümülatif çizgi · Ortalama',
+    descriptionEn:
+      'Dual-axis combination chart showing Mature, Relearning and New cards, cumulative trend line, average pace and Time view.',
+    descriptionTr:
+      'Olgun, Tekrar ve Yeni kartları, kümülatif trend çizgisini, ortalama hızı ve Süre modunu gösteren çift eksenli grafik.',
+    accent: '#84cc16',
+  },
+  {
     id: 'study-clock',
     nameEn: 'Study Clock',
     nameTr: 'Çalışma Saati',
     taglineEn: '7 × 24 golden heatmap · Peak hours',
     taglineTr: '7 × 24 altın ısı haritası · Zirve saatler',
     descriptionEn:
-      'Discover when you study most with a Sunday-to-Saturday 24-hour heatmap and automatic busiest hour and day insights.',
+      'Discover when you study most with a Monday-to-Sunday 24-hour heatmap and automatic busiest hour and day insights.',
     descriptionTr:
-      'Pazardan cumartesiye 24 saatlik ısı haritasıyla en verimli saatini ve gününü otomatik keşfet.',
+      'Pazartesiden pazara 24 saatlik ısı haritasıyla en verimli saatini ve gününü otomatik keşfet.',
     accent: '#d97706',
+  },
+  {
+    id: 'retention-curve',
+    nameEn: 'Retention',
+    nameTr: 'Akılda Kalma Eğrisi',
+    taglineEn: 'All · Young · Mature · True spline curves',
+    taglineTr: 'Tümü · Genç · Olgun · Gerçek eğrileri',
+    descriptionEn:
+      'Advanced retention analytics with smooth Mature and Young spline curves, dashed averages and background volume bars.',
+    descriptionTr:
+      'Olgun ve Genç kart akılda kalma eğrileri, kesikli ortalamalar ve arka plan hacim çubuklarıyla ileri düzey analiz.',
+    accent: '#15803d',
   },
   {
     id: 'study-calendar',
@@ -147,7 +193,8 @@ function readIdMap(key: string): Record<string, DashboardWidgetId[]> {
     for (const [uid, val] of Object.entries(parsed)) {
       if (!Array.isArray(val)) continue;
       out[uid] = val.filter(
-        (id): id is DashboardWidgetId => typeof id === 'string' && VALID_WIDGET_IDS.has(id as DashboardWidgetId),
+        (id): id is DashboardWidgetId =>
+          typeof id === 'string' && VALID_WIDGET_IDS.has(id as DashboardWidgetId),
       );
     }
     return out;
@@ -268,12 +315,11 @@ export function getNextUnlockableWidget(
 
 /**
  * Loads the user's saved dashboard widget layout.
- * New users receive the two default widgets; existing saved layouts (including empty) are preserved.
+ * New users receive the compact non-scrolling default layout; existing saved layouts are preserved.
  */
 export function loadDashboardWidgets(userId: string): DashboardWidgetId[] {
   const map = readIdMap(DASHBOARD_WIDGETS_KEY);
   if (Object.prototype.hasOwnProperty.call(map, userId)) {
-    // Deduplicate while preserving order
     return Array.from(new Set(map[userId]));
   }
   return [...DEFAULT_DASHBOARD_WIDGETS];
