@@ -1,4 +1,4 @@
-import { getLocale, LOCALES, switchLocale } from '../lib/locale';
+import { baseLang, LOCALES, switchLocale, useLocale } from '../lib/locale';
 import { loc } from '../lib/locale';
 import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -15,6 +15,7 @@ import {
   ONBOARDED_KEY,
   ONBOARDING_PROMPT_SEEN_KEY,
   ONBOARDING_PROMPT_TTL_MS,
+  extendOnboardingPrompt,
   getOnboardingPromptRemainingMs,
   markOnboarded,
   needsOnboarding,
@@ -24,6 +25,7 @@ export {
   ONBOARDED_KEY,
   ONBOARDING_PROMPT_SEEN_KEY,
   ONBOARDING_PROMPT_TTL_MS,
+  extendOnboardingPrompt,
   getOnboardingPromptRemainingMs,
   markOnboarded,
   needsOnboarding,
@@ -133,6 +135,7 @@ function buildCheck(cards: StudyCard[]): CheckQuestion[] {
 }
 
 export function Onboarding({ uiLang, entries, loadingCourses, onChangeUiLang, onFinish, onSkip }: OnboardingProps) {
+  const activeLocale = useLocale();
   const [step, setStep] = useState<Step>('welcome');
   const [courseId, setCourseId] = useState<CourseId | null>(null);
   const [level, setLevel] = useState<CefrLevel | 'ALL'>('A1');
@@ -235,7 +238,16 @@ export function Onboarding({ uiLang, entries, loadingCourses, onChangeUiLang, on
                 <p className="mt-2 text-slate-500">{t(uiLang, 'Ready-made flashcards. No account needed.', 'Hazır kartlar. Hesap gerekmiyor.')}</p>
                 <div className="va-inset mt-8 inline-flex p-1">
                   {LOCALES.map((l) => (
-                    <button key={l.id} type="button" onClick={() => switchLocale(l.id)} aria-pressed={getLocale() === l.id} className={`px-3 py-1.5 text-sm font-bold va-radius-xs cursor-pointer ${getLocale() === l.id ? 'va-accent-bg' : 'text-slate-600 dark:text-slate-300'}`}>
+                    <button
+                      key={l.id}
+                      type="button"
+                      onClick={() => {
+                        void switchLocale(l.id);
+                        onChangeUiLang(baseLang(l.id));
+                      }}
+                      aria-pressed={activeLocale === l.id}
+                      className={`px-3 py-1.5 text-sm font-bold va-radius-xs cursor-pointer ${activeLocale === l.id ? 'va-accent-bg' : 'text-slate-600 dark:text-slate-300'}`}
+                    >
                       {l.name}
                     </button>
                   ))}
