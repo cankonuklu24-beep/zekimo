@@ -35,6 +35,8 @@ import { usePrefs } from '../lib/prefs';
 import { COURSE_POSTERS } from './CoursePosters';
 import { KANA_DECK_ID, isReadingKind, isScriptLanguage } from '../lib/scriptCourses';
 import { COURSE_ICON, deckIconUrl, iconUrl, pin, pinKey, unpin, usePins } from '../lib/pins';
+import type { NextUnlockInfo } from '../lib/themeStore';
+import { XpCounter } from './XpCounter';
 
 export type CourseId = 'es' | 'ja' | 'kana' | 'kanji' | 'radicals' | 'fr' | 'de' | 'it' | 'pt' | 'ru' | 'el' | 'ar' | 'hi' | 'ko' | 'zh' | 'en';
 
@@ -362,6 +364,9 @@ interface HomeViewProps {
   onOpenDecks: () => void;
   onOpenSocial: () => void;
   onOpenProgress: () => void;
+  onOpenThemeStore?: () => void;
+  nextThemeUnlock?: NextUnlockInfo | null;
+  hasNewThemeUnlock?: boolean;
   onOpenAdd: () => void;
   /** Your decks (made by you or added from Community) that can be pinned to Home */
   decks: VocabularyDeck[];
@@ -381,6 +386,9 @@ export function HomeView({
   onBrowseCourse,
   onContinue,
   onOpenProgress,
+  onOpenThemeStore,
+  nextThemeUnlock = null,
+  hasNewThemeUnlock = false,
   onOpenAdd,
   onOpenSocial,
   decks,
@@ -521,6 +529,17 @@ export function HomeView({
           ))}
         </ol>
       </button>
+
+      {onOpenThemeStore && (
+        <XpCounter
+          xp={profile.xp_total}
+          uiLang={uiLang}
+          nextUnlock={nextThemeUnlock}
+          variant="dashboard"
+          onClick={onOpenThemeStore}
+          hasNewUnlock={hasNewThemeUnlock}
+        />
+      )}
 
     </div>
   );

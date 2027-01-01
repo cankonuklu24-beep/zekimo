@@ -455,7 +455,10 @@ export function submitLocalAnswer(
   checkUnlock('words_50', totalUniqueStudiedAllTime >= 50);
   checkUnlock('words_200', totalUniqueStudiedAllTime >= 200);
 
-  const nextXpTotal = profile.xp_total + xpEval.totalXpAwarded + achievementBonusXp;
+  const nextXpTotal = Math.max(
+    profile.xp_total,
+    profile.xp_total + Math.max(0, xpEval.totalXpAwarded) + Math.max(0, achievementBonusXp),
+  );
   const nextLevel = calculateLevelFromXp(nextXpTotal);
   const nextLeague = computeLeagueTier(nextXpTotal);
 

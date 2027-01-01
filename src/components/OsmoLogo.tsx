@@ -6,7 +6,14 @@ import type { CSSProperties } from 'react';
  */
 export function OsmoMark({ className = '', style }: { className?: string; style?: CSSProperties }) {
   return (
-    <svg viewBox="0 0 100 100" className={className} style={style} aria-hidden="true" focusable="false">
+    <svg
+      viewBox="0 0 100 100"
+      overflow="visible"
+      className={className}
+      style={style}
+      aria-hidden="true"
+      focusable="false"
+    >
       {/* ring, open at about one o'clock */}
       <path
         d="M 84.8 40.7 A 36 36 0 1 1 43.8 14.6"
@@ -26,8 +33,14 @@ export function OsmoMark({ className = '', style }: { className?: string; style?
 /** Wordmark: "zekim" in the brand type, with the mark as the final "o". */
 export function OsmoWordmark({ className = '' }: { className?: string }) {
   return (
-    <span className={`osmo-wordmark inline-flex items-baseline ${className}`} aria-label="Zekimo" role="img">
-      <span aria-hidden="true">zekim</span>
+    <span
+      lang="en"
+      translate="no"
+      className={`osmo-wordmark inline-flex shrink-0 select-none items-baseline whitespace-nowrap ${className}`}
+      aria-label="Zekimo"
+      role="img"
+    >
+      <span className="osmo-wordmark-text" aria-hidden="true">zekim</span>
       <OsmoMark className="osmo-wordmark-mark" />
     </span>
   );

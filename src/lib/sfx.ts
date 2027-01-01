@@ -4,7 +4,7 @@
  */
 import { getPrefs } from './prefs';
 
-export type Sfx = 'good' | 'bad' | 'done';
+export type Sfx = 'good' | 'bad' | 'done' | 'xp' | 'unlock';
 
 let ctx: AudioContext | null = null;
 
@@ -59,6 +59,15 @@ export function playSfx(kind: Sfx): void {
       osc.connect(gain).connect(ac.destination);
       osc.start(t0);
       osc.stop(t0 + 0.3);
+    } else if (kind === 'xp') {
+      // crisp ascending crystalline sparkle when XP increases
+      note(ac, 880, t0, 0.11, 0.08, 'triangle');
+      note(ac, 1318.51, t0 + 0.065, 0.18, 0.09, 'sine');
+    } else if (kind === 'unlock') {
+      // celebratory rising major-9th arpeggio for a newly unlocked theme
+      [523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98].forEach((f, i) => {
+        note(ac, f, t0 + i * 0.07, i === 5 ? 0.52 : 0.28, i === 5 ? 0.13 : 0.095, 'triangle');
+      });
     } else {
       // session finished: a small rising chord
       [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => note(ac, f, t0 + i * 0.09, 0.32, 0.1, 'triangle'));
