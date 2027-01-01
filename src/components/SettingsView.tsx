@@ -7,7 +7,6 @@ import {
   Image as ImageIcon,
   ImagePlus,
   Languages,
-  Lock,
   Moon,
   Palette,
   RotateCcw,
@@ -36,7 +35,7 @@ import {
 } from '../lib/customization';
 import { useThemeCustomization } from '../context/ThemeContext';
 import { setPref, usePrefs } from '../lib/prefs';
-import { getThemeXpRequirement, isThemeUnlocked } from '../lib/themeStore';
+import { isThemeUnlocked } from '../lib/themeStore';
 import { ThemeMiniPreview } from './ThemePreview';
 
 interface SettingsViewProps {
@@ -388,56 +387,60 @@ export function SettingsView({
       {/* SECTION 1: THEMES */}
       <section aria-labelledby="settings-themes-heading" className="va-card p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2
-            id="settings-themes-heading"
-            className="flex items-center gap-2 font-display text-xl font-bold"
-          >
-            <Sparkles className="h-5 w-5 va-accent-text" aria-hidden="true" />
-            {t(uiLang, 'Themes', 'Temalar')}
-          </h2>
+          <div>
+            <h2
+              id="settings-themes-heading"
+              className="flex items-center gap-2 font-display text-xl font-bold"
+            >
+              <Sparkles className="h-5 w-5 va-accent-text" aria-hidden="true" />
+              {t(uiLang, 'Themes', 'Temalar')}
+            </h2>
+            {unlockedThemeIds && unlockedThemeIds.length < VISUAL_THEMES.length && (
+              <p className="mt-0.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                {t(
+                  uiLang,
+                  'Showing your unlocked themes. Visit the Theme Store to discover and unlock more with XP.',
+                  'Yalnızca kilidini açtığın temalar gösteriliyor. XP ile yeni temalar keşfetmek için Tema Mağazasına göz at.',
+                )}
+              </p>
+            )}
+          </div>
           {onOpenThemeStore && (
             <button
               type="button"
               onClick={onOpenThemeStore}
               className="va-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-extrabold cursor-pointer"
             >
-              <Zap className="h-3.5 w-3.5 text-amber-500" fill="currentColor" aria-hidden="true" />
+              <Zap className="h-3.5 w-3.5 va-accent-text" fill="currentColor" aria-hidden="true" />
               {t(uiLang, 'Theme Store', 'Tema Mağazası')} · {xpTotal.toLocaleString(uiLang === 'tr' ? 'tr-TR' : 'en-US')} XP
             </button>
           )}
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {VISUAL_THEMES.map((themeItem) => {
+          {VISUAL_THEMES.filter(
+            (themeItem) =>
+              !unlockedThemeIds ||
+              isThemeUnlocked(themeItem.id, unlockedThemeIds) ||
+              themeItem.id === settings.visualTheme,
+          ).map((themeItem) => {
             const isSelected = settings.visualTheme === themeItem.id;
-            const unlocked = unlockedThemeIds ? isThemeUnlocked(themeItem.id, unlockedThemeIds) : true;
-            const xpReq = getThemeXpRequirement(themeItem.id);
             return (
               <button
                 key={themeItem.id}
                 type="button"
                 aria-pressed={isSelected}
                 onClick={() => {
-                  if (unlocked) {
-                    setVisualTheme(themeItem.id);
-                    playSfx('good');
-                  } else if (onOpenThemeStore) {
-                    onOpenThemeStore();
-                  }
+                  setVisualTheme(themeItem.id);
+                  playSfx('good');
                 }}
                 className={`group flex flex-col justify-between p-4 text-left transition-all cursor-pointer va-subcard ${
                   isSelected ? 'va-selected-ring' : ''
-                } ${unlocked ? '' : 'opacity-85'}`}
+                }`}
               >
                 <div className="space-y-3">
                   <div className="relative overflow-hidden rounded-xl">
                     <ThemeMiniPreview themeId={themeItem.id} accentColor={themeItem.defaultAccent} />
-                    {!unlocked && (
-                      <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-slate-900/80 px-2.5 py-1 text-[10px] font-black text-amber-300 backdrop-blur-md">
-                        <Lock className="h-3 w-3" aria-hidden="true" />
-                        {xpReq.toLocaleString(uiLang === 'tr' ? 'tr-TR' : 'en-US')} XP
-                      </span>
-                    )}
                   </div>
 
                   <div className="flex items-start justify-between gap-2">
@@ -447,17 +450,12 @@ export function SettingsView({
                       </h3>
                     </div>
 
-                    {isSelected ? (
+                    {isSelected && (
                       <span className="va-btn-primary inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold shrink-0">
                         <Check className="h-3 w-3" aria-hidden="true" />
                         {t(uiLang, 'Selected', 'Seçili')}
                       </span>
-                    ) : !unlocked ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-extrabold text-amber-700 dark:text-amber-300 shrink-0">
-                        <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-                        {t(uiLang, 'Locked', 'Kilitli')}
-                      </span>
-                    ) : null}
+                    )}
                   </div>
                 </div>
               </button>

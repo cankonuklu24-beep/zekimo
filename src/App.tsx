@@ -70,11 +70,18 @@ import {
 import { XpCounter } from './components/XpCounter';
 import { ThemeUnlockModal } from './components/ThemeUnlockModal';
 import {
+  FirstVisitGooglePrompt,
+  GoogleSignInTopButton,
+  dismissFirstVisitGooglePrompt,
+  shouldShowFirstVisitGooglePrompt,
+} from './components/GoogleSignInEntry';
+import {
   cloudEnabled,
   getSession,
   onSessionChange,
   pullWorkspace,
   pushWorkspace,
+  signInWithGoogle,
   submitDeckForReview,
   countDeckAdd,
   fetchMyProfile,
@@ -211,6 +218,9 @@ export default function App() {
   const [unlockQueue, setUnlockQueue] = useState<ThemeStoreEntry[]>([]);
   const [hasNewThemeUnlock, setHasNewThemeUnlock] = useState(false);
   const xpTrackerRef = useRef<{ userId: string; xp: number } | null>(null);
+  const [googleAuthChecked, setGoogleAuthChecked] = useState(() => !cloudEnabled);
+  const [showGoogleFirstVisit, setShowGoogleFirstVisit] = useState(false);
+  const [googleAuthBusy, setGoogleAuthBusy] = useState(false);
   const [builderRequest, setBuilderRequest] = useState<{ n: number; mode: 'write' | 'paste' | 'ai' | 'anki' } | null>(null);
   const [game, setGame] = useState<{ deck: VocabularyDeck; kind: GameKind } | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -932,6 +942,58 @@ export default function App() {
     [activeProfile.xp_total, unlockedThemeIds],
   );
 
+  // Wait for initial session check before deciding whether to show the first-visit Google prompt
+  useEffect(() => {
+    if (!cloudEnabled) {
+      setGoogleAuthChecked(true);
+      return;
+    }
+    let alive = true;
+    void getSession()
+      .then(() => {
+        if (alive) setGoogleAuthChecked(true);
+      })
+      .catch(() => {
+        if (alive) setGoogleAuthChecked(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!googleAuthChecked) return;
+    if (session) {
+      dismissFirstVisitGooglePrompt();
+      setShowGoogleFirstVisit(false);
+      return;
+    }
+    if (!sharedDeckCode && shouldShowFirstVisitGooglePrompt()) {
+      setShowGoogleFirstVisit(true);
+    }
+  }, [googleAuthChecked, session, sharedDeckCode]);
+
+  const handleGoogleSignIn = useCallback(async () => {
+    dismissFirstVisitGooglePrompt();
+    setShowGoogleFirstVisit(false);
+    if (!cloudEnabled) {
+      setAuthModalOpen(true);
+      return;
+    }
+    setGoogleAuthBusy(true);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setBannerInfo(
+        err instanceof Error
+          ? err.message
+          : t(uiLang, 'Could not start Google sign-in.', 'Google ile giriş başlatılamadı.'),
+      );
+    } finally {
+      setGoogleAuthBusy(false);
+    }
+  }, [uiLang]);
+
   const openThemeStore = useCallback(() => {
     setHasNewThemeUnlock(false);
     navigateTab('store');
@@ -1174,18 +1236,49 @@ export default function App() {
                 <Heart className="h-5 w-5" fill="currentColor" aria-hidden="true" />
               </button>
               )}
-              <button
-                type="button"
-                onClick={() => setAuthModalOpen(true)}
-                aria-label={t(uiLang, 'Account', 'Hesap')}
-                className="va-accent-bg inline-flex h-8 w-8 items-center justify-center rounded-full text-sm font-extrabold cursor-pointer"
-              >
-                {accountInitial}
-              </button>
+              {!session ? (
+                <GoogleSignInTopButton
+                  uiLang={uiLang}
+                  compact
+                  busy={googleAuthBusy}
+                  onClick={() => void handleGoogleSignIn()}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(true)}
+                  aria-label={t(uiLang, 'Account', 'Hesap')}
+                  className="va-accent-bg inline-flex h-8 w-8 items-center justify-center rounded-full text-sm font-extrabold cursor-pointer"
+                >
+                  {accountInitial}
+                </button>
+              )}
             </div>
           </header>
 
-      <main className={`mx-auto max-w-5xl px-4 sm:px-6 md:pb-12 md:pt-8 ${immersive ? 'pb-6 pt-3' : 'pb-24 pt-4'}`}>
+          {/* Desktop top-right bar: immediate Google sign-in entry point when unauthenticated */}
+          {!immersive && !session && (
+            <div className="mx-auto hidden max-w-5xl items-center justify-end px-4 pt-4 sm:px-6 md:flex">
+              <GoogleSignInTopButton
+                uiLang={uiLang}
+                busy={googleAuthBusy}
+                onClick={() => void handleGoogleSignIn()}
+              />
+            </div>
+          )}
+
+          <FirstVisitGooglePrompt
+            visible={!immersive && !session && !showOnboarding && showGoogleFirstVisit}
+            uiLang={uiLang}
+            busy={googleAuthBusy}
+            onSignIn={() => void handleGoogleSignIn()}
+            onDismiss={() => {
+              dismissFirstVisitGooglePrompt();
+              setShowGoogleFirstVisit(false);
+            }}
+          />
+
+      <main className={`mx-auto max-w-5xl px-4 sm:px-6 md:pb-12 ${!immersive && !session ? 'md:pt-4' : 'md:pt-8'} ${immersive ? 'pb-6 pt-3' : 'pb-24 pt-4'}`}>
         <Suspense fallback={<div className="py-16 text-center text-sm font-bold text-slate-400">…</div>}>
         <AnimatePresence>
           {!immersive && showOnboardingPrompt && !showOnboarding && (
