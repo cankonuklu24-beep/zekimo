@@ -76,8 +76,11 @@ import {
   type DashboardWidgetId,
 } from './lib/widgetStore';
 import {
+  classifyCardMaturity,
   loadUserActivityLog,
+  loadUserDailyBreakdown,
   recordStudyAnswerEvent,
+  type UserDailyBreakdownMap,
   type UserHourlyActivityMap,
 } from './lib/activityLog';
 import { XpCounter } from './components/XpCounter';
@@ -234,6 +237,9 @@ export default function App() {
   );
   const [hourlyBuckets, setHourlyBuckets] = useState<UserHourlyActivityMap>(() =>
     loadUserActivityLog(workspace.activeUserId),
+  );
+  const [dailyBreakdown, setDailyBreakdown] = useState<UserDailyBreakdownMap>(() =>
+    loadUserDailyBreakdown(workspace.activeUserId),
   );
   const [storeSection, setStoreSection] = useState<StoreSection>('themes');
   const [unlockQueue, setUnlockQueue] = useState<ThemeStoreEntry[]>([]);
@@ -620,6 +626,8 @@ export default function App() {
     isRetry: boolean,
     answer?: SubmitAnswerOptions,
   ): Promise<AnswerSubmissionResult> => {
+    const prevSrs = workspace.srsByUser[workspace.activeUserId]?.[`${card.direction}:${card.senseId}`];
+    const maturity = classifyCardMaturity(prevSrs);
     const { workspace: nextWs, result } = submitLocalAnswer(
       workspace,
       card,
@@ -629,7 +637,15 @@ export default function App() {
       answer,
     );
     setWorkspace(nextWs);
-    setHourlyBuckets(recordStudyAnswerEvent(workspace.activeUserId, responseMs, result.isCorrect));
+    const updatedLogs = recordStudyAnswerEvent(
+      workspace.activeUserId,
+      responseMs,
+      result.isCorrect,
+      new Date(),
+      maturity,
+    );
+    setHourlyBuckets(updatedLogs.hourly);
+    setDailyBreakdown(updatedLogs.breakdown);
     return result;
   };
 
@@ -944,6 +960,7 @@ export default function App() {
     if (isInitialOrUserSwitch) {
       setDashboardWidgets(loadDashboardWidgets(uid));
       setHourlyBuckets(loadUserActivityLog(uid));
+      setDailyBreakdown(loadUserDailyBreakdown(uid));
     }
 
     const { unlockedIds, newlyUnlocked } = syncThemeUnlocksForXp(uid, xp, {
@@ -1318,7 +1335,7 @@ export default function App() {
             </div>
           )}
 
-      <main className={`mx-auto max-w-5xl px-4 sm:px-6 md:pb-12 ${!immersive && !session ? 'md:pt-4' : 'md:pt-8'} ${immersive ? 'pb-6 pt-3' : 'pb-24 pt-4'}`}>
+      <main className={`mx-auto max-w-5xl px-4 sm:px-6 md:pb-6 ${!immersive && !session ? 'md:pt-2' : 'md:pt-5'} ${immersive ? 'pb-6 pt-3' : 'pb-24 pt-4'}`}>
         <Suspense fallback={<div className="py-16 text-center text-sm font-bold text-slate-400">…</div>}>
         <AnimatePresence>
           {!immersive && showOnboardingPrompt && !showOnboarding && (
@@ -1375,6 +1392,7 @@ export default function App() {
             onOpenProgress={() => navigateTab('progress')}
             onOpenAdd={() => setAddOpen(true)}
             decks={activeDecks.filter((d) => !d.is_official)}
+            allDecks={activeDecks}
             onStartDeck={(deck) => {
               setActiveDeck(deck);
               setActiveChallengeId(null);
@@ -1382,6 +1400,7 @@ export default function App() {
               setSessionSeed((s) => s + 1);
             }}
             hourlyBuckets={hourlyBuckets}
+            dailyBreakdown={dailyBreakdown}
             activeWidgets={dashboardWidgets}
             unlockedWidgetIds={unlockedWidgetIds}
             onChangeDashboardWidgets={handleChangeDashboardWidgets}

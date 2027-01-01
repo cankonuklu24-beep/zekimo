@@ -2790,3 +2790,78 @@ html.dark[data-va-theme="minimal"] .va-xp-badge {
   background: #f4f4f5;
   color: #111111;
 }
+
+/* ---------- Unified Dashboard Widget Design System ---------- */
+.va-widget-card {
+  font-family: var(--va-font-sans);
+  color: inherit;
+  border-radius: var(--va-radius);
+}
+.va-widget-title {
+  font-family: var(--va-font-sans);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  line-height: 1.2;
+  opacity: 0.72;
+}
+.va-widget-num {
+  font-family: var(--va-font-display);
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  line-height: 1.15;
+}
+.va-widget-caption {
+  font-family: var(--va-font-sans);
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.4;
+  opacity: 0.72;
+}
+.va-widget-divider {
+  border-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+.va-widget-select {
+  font-family: var(--va-font-sans);
+  font-size: 0.72rem;
+  font-weight: 700;
+  border-radius: var(--va-radius-xs);
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  background-color: color-mix(in srgb, currentColor 5%, transparent);
+  color: inherit;
+  padding: 0.25rem 0.5rem;
+}
+.va-widget-select option {
+  color: #0f172a;
+  background-color: #ffffff;
+}
+html.dark .va-widget-select option {
+  color: #f8fafc;
+  background-color: #0f172a;
+}
+.va-widget-kpi {
+  font-family: var(--va-font-sans);
+  border-radius: var(--va-radius-sm);
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  background-color: color-mix(in srgb, var(--o-surface, #ffffff) 62%, transparent);
+  backdrop-filter: blur(calc(var(--va-blur) * 0.8));
+  -webkit-backdrop-filter: blur(calc(var(--va-blur) * 0.8));
+}
+html.dark .va-widget-kpi {
+  background-color: color-mix(in srgb, var(--o-surface, #0f172a) 68%, transparent);
+}
+[data-va-theme="chalkboard"] .va-widget-card,
+[data-va-theme="chalkboard"] .va-widget-kpi {
+  color: #efece1;
+}
+[data-va-theme="retro"] .va-widget-kpi,
+[data-va-theme="retro"] .va-widget-select {
+  border-radius: 0;
+}
+[data-va-theme="classic"] .va-widget-kpi,
+[data-va-theme="classic"] .va-widget-select,
+[data-va-theme="minimal"] .va-widget-kpi,
+[data-va-theme="minimal"] .va-widget-select {
+  border-radius: 0;
+}

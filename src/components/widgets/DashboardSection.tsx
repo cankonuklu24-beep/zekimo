@@ -1,16 +1,23 @@
-import { useState } from 'react';
-import { ArrowDown, ArrowUp, Check, LayoutGrid, Pencil, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
-import type { DailyStat, SrsStateRecord, UiLanguage } from '../../types/vocab';
+import { useEffect, useState } from 'react';
+import { AlertTriangle, ArrowDown, ArrowUp, Check, LayoutGrid, Pencil, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
+import type {
+  DailyStat,
+  RawVocabEntry,
+  SrsStateRecord,
+  UiLanguage,
+  VocabularyDeck,
+} from '../../types/vocab';
 import { t } from '../../lib/i18n';
 import { loc } from '../../lib/locale';
 import { playSfx } from '../../lib/sfx';
 import {
   DASHBOARD_WIDGET_CATALOG,
+  DEFAULT_DASHBOARD_WIDGETS,
   getWidgetMeta,
   isWidgetUnlocked,
   type DashboardWidgetId,
 } from '../../lib/widgetStore';
-import type { UserHourlyActivityMap } from '../../lib/activityLog';
+import type { UserDailyBreakdownMap, UserHourlyActivityMap } from '../../lib/activityLog';
 import { DashboardWidgetRenderer } from './DashboardWidgets';
 import { WidgetMiniPreview } from './WidgetPreview';
 
@@ -18,7 +25,10 @@ interface DashboardSectionProps {
   uiLang: UiLanguage;
   dailyStats: Record<string, DailyStat>;
   hourlyBuckets: UserHourlyActivityMap;
+  dailyBreakdown: UserDailyBreakdownMap;
   srsMap: Record<string, SrsStateRecord>;
+  decks: VocabularyDeck[];
+  entries: RawVocabEntry[];
   streak: number;
   activeWidgets: DashboardWidgetId[];
   unlockedWidgetIds: DashboardWidgetId[];
@@ -31,7 +41,10 @@ export function DashboardSection({
   uiLang,
   dailyStats,
   hourlyBuckets,
+  dailyBreakdown,
   srsMap,
+  decks,
+  entries,
   streak,
   activeWidgets,
   unlockedWidgetIds,
@@ -41,6 +54,30 @@ export function DashboardSection({
 }: DashboardSectionProps) {
   const [editing, setEditing] = useState(false);
   const [showAddPicker, setShowAddPicker] = useState(false);
+  const [exceedsDesktopScreen, setExceedsDesktopScreen] = useState(false);
+
+  const isDefaultLayout =
+    activeWidgets.length === DEFAULT_DASHBOARD_WIDGETS.length &&
+    activeWidgets.every((id, i) => id === DEFAULT_DASHBOARD_WIDGETS[i]);
+
+  // Detect when a custom dashboard selection exceeds single-screen desktop height
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const check = () => {
+      if (window.innerWidth < 1024 || isDefaultLayout) {
+        setExceedsDesktopScreen(false);
+        return;
+      }
+      const overflows = document.documentElement.scrollHeight > window.innerHeight + 12;
+      setExceedsDesktopScreen(overflows || activeWidgets.length > 2);
+    };
+    const raf = window.requestAnimationFrame(check);
+    window.addEventListener('resize', check);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('resize', check);
+    };
+  }, [activeWidgets, isDefaultLayout, editing]);
 
   const addableWidgets = DASHBOARD_WIDGET_CATALOG.filter(
     (w) => isWidgetUnlocked(w.id, unlockedWidgetIds) && !activeWidgets.includes(w.id),
@@ -68,11 +105,11 @@ export function DashboardSection({
   };
 
   return (
-    <section className="mt-8 space-y-4 sm:mt-10" aria-label={t(uiLang, 'Dashboard widgets', 'Panel widgetları')}>
+    <section className="mt-4 space-y-3" aria-label={t(uiLang, 'Dashboard widgets', 'Panel widgetları')}>
       {/* Header row */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900 sm:text-xl dark:text-slate-100">
-          <LayoutGrid className="h-5 w-5 va-accent-text" aria-hidden="true" />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900 sm:text-lg dark:text-slate-100">
+          <LayoutGrid className="h-4 w-4 va-accent-text" aria-hidden="true" />
           {t(uiLang, 'Your Dashboard', 'Panelin')}
         </h2>
 
@@ -80,7 +117,7 @@ export function DashboardSection({
           <button
             type="button"
             onClick={onOpenWidgetStore}
-            className="va-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-extrabold cursor-pointer"
+            className="va-btn-secondary inline-flex items-center gap-1.5 px-3 py-1 text-xs font-extrabold cursor-pointer"
           >
             <Sparkles className="h-3.5 w-3.5 va-accent-text" aria-hidden="true" />
             {t(uiLang, 'Widget Store', 'Widget Mağazası')}
@@ -94,7 +131,7 @@ export function DashboardSection({
                 return !prev;
               });
             }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-extrabold cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-extrabold cursor-pointer ${
               editing ? 'va-btn-primary' : 'va-btn-secondary'
             }`}
           >
@@ -113,15 +150,42 @@ export function DashboardSection({
         </div>
       </div>
 
+      {/* Custom layout overflow notice */}
+      {exceedsDesktopScreen && !isDefaultLayout && (
+        <div
+          role="status"
+          className="va-inset flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs font-bold"
+        >
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" aria-hidden="true" />
+            {t(
+              uiLang,
+              'Your custom widget selection exceeds single-screen desktop height and requires scrolling.',
+              'Özel widget seçimin tek ekran yüksekliğini aşıyor ve aşağı kaydırma gerektiriyor.',
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              onRestoreDefaults();
+              playSfx('good');
+            }}
+            className="text-xs font-extrabold underline underline-offset-2 cursor-pointer"
+          >
+            {t(uiLang, 'Restore defaults', 'Varsayılana dön')}
+          </button>
+        </div>
+      )}
+
       {/* Edit toolbar */}
       {editing && (
-        <div className="va-card space-y-4 p-4">
+        <div className="va-card space-y-3 p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-bold opacity-75">
               {t(
                 uiLang,
-                'Add unlocked widgets, reorder them, or restore the default layout.',
-                'Açık widget’ları ekle, sırasını değiştir veya varsayılan düzene dön.',
+                'Add unlocked widgets, reorder them, or restore the compact default layout.',
+                'Açık widget’ları ekle, sırasını değiştir veya kompakt varsayılan düzene dön.',
               )}
             </p>
             <div className="flex flex-wrap items-center gap-2">
@@ -147,13 +211,12 @@ export function DashboardSection({
             </div>
           </div>
 
-          {/* Add Widget Preview Drawer */}
           {showAddPicker && (
-            <div className="border-t border-slate-200/70 pt-4 dark:border-slate-700/70">
+            <div className="va-widget-divider border-t pt-3">
               {addableWidgets.length > 0 ? (
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {addableWidgets.map((w) => (
-                    <div key={w.id} className="va-subcard flex flex-col justify-between gap-3 p-3">
+                    <div key={w.id} className="va-subcard flex flex-col justify-between gap-2.5 p-3">
                       <div className="space-y-2">
                         <WidgetMiniPreview widgetId={w.id} heightClass="h-24" />
                         <div>
@@ -203,9 +266,9 @@ export function DashboardSection({
         </div>
       )}
 
-      {/* Active Widgets List */}
+      {/* Active Widgets */}
       {activeWidgets.length === 0 ? (
-        <div className="va-card flex flex-col items-center gap-3 p-6 text-center">
+        <div className="va-card flex flex-col items-center gap-3 p-5 text-center">
           <p className="text-sm font-bold opacity-75">
             {t(uiLang, 'No widgets on your dashboard yet.', 'Panelinde henüz widget yok.')}
           </p>
@@ -232,13 +295,13 @@ export function DashboardSection({
           </div>
         </div>
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-3">
           {activeWidgets.map((widgetId, idx) => {
             const meta = getWidgetMeta(widgetId);
             return (
-              <div key={widgetId} className="space-y-2">
+              <div key={widgetId} className="space-y-1.5">
                 {editing && (
-                  <div className="va-inset flex items-center justify-between gap-2 px-3 py-1.5">
+                  <div className="va-inset flex items-center justify-between gap-2 px-3 py-1">
                     <span className="text-xs font-extrabold">
                       {uiLang === 'tr' ? meta.nameTr : loc(meta.nameEn)}
                     </span>
@@ -248,7 +311,7 @@ export function DashboardSection({
                         disabled={idx === 0}
                         onClick={() => moveWidget(idx, -1)}
                         aria-label={t(uiLang, 'Move up', 'Yukarı taşı')}
-                        className="rounded-lg p-1.5 hover:bg-slate-200/70 disabled:opacity-30 dark:hover:bg-slate-700 cursor-pointer"
+                        className="rounded-lg p-1 hover:bg-slate-200/70 disabled:opacity-30 dark:hover:bg-slate-700 cursor-pointer"
                       >
                         <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -257,7 +320,7 @@ export function DashboardSection({
                         disabled={idx === activeWidgets.length - 1}
                         onClick={() => moveWidget(idx, 1)}
                         aria-label={t(uiLang, 'Move down', 'Aşağı taşı')}
-                        className="rounded-lg p-1.5 hover:bg-slate-200/70 disabled:opacity-30 dark:hover:bg-slate-700 cursor-pointer"
+                        className="rounded-lg p-1 hover:bg-slate-200/70 disabled:opacity-30 dark:hover:bg-slate-700 cursor-pointer"
                       >
                         <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -265,7 +328,7 @@ export function DashboardSection({
                         type="button"
                         onClick={() => removeWidget(widgetId)}
                         aria-label={t(uiLang, 'Remove widget', 'Widget’ı kaldır')}
-                        className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                        className="rounded-lg p-1 text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                       >
                         <X className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -278,7 +341,10 @@ export function DashboardSection({
                   uiLang={uiLang}
                   dailyStats={dailyStats}
                   hourlyBuckets={hourlyBuckets}
+                  dailyBreakdown={dailyBreakdown}
                   srsMap={srsMap}
+                  decks={decks}
+                  entries={entries}
                   streak={streak}
                 />
               </div>

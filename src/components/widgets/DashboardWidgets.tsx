@@ -1,6 +1,12 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Flame, Star } from 'lucide-react';
-import type { DailyStat, SrsStateRecord, UiLanguage } from '../../types/vocab';
+import type {
+  DailyStat,
+  RawVocabEntry,
+  SrsStateRecord,
+  UiLanguage,
+  VocabularyDeck,
+} from '../../types/vocab';
 import { t } from '../../lib/i18n';
 import { dateKey } from '../../services/vocabStore';
 import type { DashboardWidgetId } from '../../lib/widgetStore';
@@ -13,31 +19,40 @@ import {
   getMonthlyStudyHours,
   getStudyClockData,
   getTodayHourlyActivity,
+  getWeekdayLabels,
   intensityLevel,
+  mondayWeekdayIndex,
+  type UserDailyBreakdownMap,
   type UserHourlyActivityMap,
 } from '../../lib/activityLog';
+import {
+  ActivityComboWidget,
+  CardsDonutWidget,
+  RetentionCurveWidget,
+} from './AdvancedWidgets';
 
 export interface DashboardWidgetDataProps {
   uiLang: UiLanguage;
   dailyStats: Record<string, DailyStat>;
   hourlyBuckets: UserHourlyActivityMap;
+  dailyBreakdown: UserDailyBreakdownMap;
   srsMap: Record<string, SrsStateRecord>;
+  decks: VocabularyDeck[];
+  entries: RawVocabEntry[];
   streak: number;
 }
 
-const SERIF = "Georgia, 'Times New Roman', serif";
-
-/** Warm bronze-to-gold palette shared by Study Clock (Widget E) and Study Calendar (Widget F). */
+/** Warm bronze-to-gold palette for Study Clock (Widget E) and Study Calendar (Widget F). */
 function warmHeatColor(level: 0 | 1 | 2 | 3 | 4): string {
   switch (level) {
     case 0:
-      return 'rgba(115, 102, 92, 0.24)';
+      return 'color-mix(in srgb, currentColor 11%, transparent)';
     case 1:
-      return '#6f4a28';
+      return '#8a5a2b';
     case 2:
-      return '#a86728';
+      return '#b8742a';
     case 3:
-      return '#d98c2b';
+      return '#de942c';
     case 4:
       return '#f6c244';
   }
@@ -47,7 +62,7 @@ function warmHeatColor(level: 0 | 1 | 2 | 3 | 4): string {
 function tealHeatColor(level: 0 | 1 | 2 | 3 | 4): string {
   switch (level) {
     case 0:
-      return 'rgba(148, 163, 184, 0.24)';
+      return 'color-mix(in srgb, currentColor 12%, transparent)';
     case 1:
       return '#99f6e4';
     case 2:
@@ -75,6 +90,10 @@ function themeHeatStyle(level: 0 | 1 | 2 | 3 | 4): string {
   }
 }
 
+/**
+ * Builds Monday-first trailing 52-week grid aligned to real calendar dates.
+ * Row 0 is ALWAYS Monday, Row 6 is ALWAYS Sunday (handles leap years accurately).
+ */
 function buildTrailingYearWeeks(
   dailyStats: Record<string, DailyStat>,
   hourlyBuckets: UserHourlyActivityMap,
@@ -84,9 +103,9 @@ function buildTrailingYearWeeks(
   const merged = getMergedDailyActivity(dailyStats, hourlyBuckets);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  // Align end to the Saturday of the current week
+  // End on Sunday of the current Monday-first week
   const end = new Date(today);
-  end.setDate(end.getDate() + (6 - end.getDay()));
+  end.setDate(end.getDate() + (6 - mondayWeekdayIndex(today)));
 
   const totalDays = weeksCount * 7;
   const start = new Date(end);
@@ -133,7 +152,7 @@ function buildTrailingYearWeeks(
 }
 
 /* ============================================================================
-   WIDGET A — Study Activity, Streak & Annual Heatmap
+   WIDGET A — Study Activity, Streak & Annual Heatmap (Compact Desktop-Friendly)
    ============================================================================ */
 export function StudyActivityWidget({
   uiLang,
@@ -150,112 +169,94 @@ export function StudyActivityWidget({
     [hourlyBuckets, todayStat],
   );
   const weeks = useMemo(
-    () => buildTrailingYearWeeks(dailyStats, hourlyBuckets, localeTag, 52),
+    () => buildTrailingYearWeeks(dailyStats, hourlyBuckets, localeTag, 40),
     [dailyStats, hourlyBuckets, localeTag],
   );
+  const weekdays = useMemo(() => getWeekdayLabels(uiLang), [uiLang]);
 
   const firstLabel =
     hourly.firstActiveHour !== null
       ? `${String(hourly.firstActiveHour).padStart(2, '0')}:00`
       : '00:00';
-  const weekdayLabels =
-    uiLang === 'tr' ? ['', 'Pzt', '', 'Çar', '', 'Cum', ''] : ['', 'Mon', '', 'Wed', '', 'Fri', ''];
 
   return (
-    <section className="va-card space-y-6 p-5 sm:p-6">
-      {/* Part 1: Hourly Study Chart */}
-      <div>
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-[11px] font-extrabold uppercase tracking-[0.16em] opacity-65">
-            {t(uiLang, 'Study Activity', 'Çalışma Aktivitesi')}
-          </h3>
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] opacity-75">
-            <span style={{ fontFamily: SERIF }} className="text-sm font-bold tracking-normal">
-              {hourly.totalCards.toLocaleString(localeTag)}
-            </span>{' '}
-            {t(uiLang, 'CARDS', 'KART')} ·{' '}
-            <span style={{ fontFamily: SERIF }} className="text-sm font-bold tracking-normal">
-              {hourly.totalMinutes.toLocaleString(localeTag)}
-            </span>{' '}
-            {t(uiLang, 'MIN', 'DK')}
-          </p>
-        </div>
+    <section className="va-card va-widget-card p-4">
+      <div className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)] lg:items-center">
+        {/* Left: Hourly Study Chart + Streak pill */}
+        <div className="flex flex-col justify-between gap-3 lg:border-r lg:pr-4 va-widget-divider">
+          <div>
+            <div className="flex items-baseline justify-between gap-2">
+              <h3 className="va-widget-title">
+                {t(uiLang, 'Study Activity', 'Çalışma Aktivitesi')}
+              </h3>
+              <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] opacity-75 tabular-nums">
+                <span className="va-widget-num text-xs">{hourly.totalCards.toLocaleString(localeTag)}</span>{' '}
+                {t(uiLang, 'CARDS', 'KART')} ·{' '}
+                <span className="va-widget-num text-xs">{hourly.totalMinutes.toLocaleString(localeTag)}</span>{' '}
+                {t(uiLang, 'MIN', 'DK')}
+              </p>
+            </div>
 
-        <div className="mt-4 flex h-28 items-end gap-[3px] sm:gap-1">
-          {hourly.hours.map((h) => {
-            const active = h.cards > 0;
-            const heightPct = active
-              ? Math.max(16, Math.round((h.cards / Math.max(1, hourly.maxCards)) * 100))
-              : 0;
-            return (
-              <div
-                key={h.hour}
-                className="flex h-full min-w-0 flex-1 flex-col items-center justify-end"
-                title={`${String(h.hour).padStart(2, '0')}:00 · ${h.cards} ${t(uiLang, 'cards', 'kart')}`}
-              >
-                {active ? (
-                  <>
-                    <span
-                      style={{ fontFamily: SERIF }}
-                      className="mb-1 text-[10px] font-bold leading-none opacity-80 tabular-nums"
-                    >
-                      {h.cards}
-                    </span>
-                    <div
-                      className="w-full max-w-[14px] rounded-t-sm transition-all duration-300"
-                      style={{
-                        height: `${heightPct}%`,
-                        backgroundColor: 'var(--va-accent)',
-                      }}
-                    />
-                  </>
-                ) : (
+            <div className="mt-3 flex h-16 items-end gap-[2px]">
+              {hourly.hours.map((h) => {
+                const active = h.cards > 0;
+                const heightPct = active
+                  ? Math.max(18, Math.round((h.cards / Math.max(1, hourly.maxCards)) * 100))
+                  : 0;
+                return (
                   <div
-                    className="h-[2px] w-full max-w-[12px] rounded-full"
-                    style={{ backgroundColor: 'color-mix(in srgb, currentColor 18%, transparent)' }}
-                  />
-                )}
-              </div>
-            );
-          })}
+                    key={h.hour}
+                    className="flex h-full min-w-0 flex-1 flex-col items-center justify-end"
+                    title={`${String(h.hour).padStart(2, '0')}:00 · ${h.cards} ${t(uiLang, 'cards', 'kart')}`}
+                  >
+                    {active ? (
+                      <>
+                        <span className="va-widget-num mb-0.5 text-[9px] leading-none opacity-80">
+                          {h.cards}
+                        </span>
+                        <div
+                          className="w-full max-w-[10px] rounded-t-xs transition-all duration-300"
+                          style={{ height: `${heightPct}%`, backgroundColor: 'var(--va-accent)' }}
+                        />
+                      </>
+                    ) : (
+                      <div
+                        className="h-[2px] w-full max-w-[8px] rounded-full"
+                        style={{ backgroundColor: 'color-mix(in srgb, currentColor 18%, transparent)' }}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="va-widget-divider mt-1.5 flex items-center justify-between border-t pt-1 text-[9px] font-extrabold uppercase tracking-[0.14em] opacity-55">
+              <span>{firstLabel}</span>
+              <span>{t(uiLang, 'NOW', 'ŞİMDİ')}</span>
+            </div>
+          </div>
+
+          {/* Centered Streak Counter */}
+          <div className="va-inset flex items-center justify-center gap-2.5 px-3 py-2">
+            <span
+              className="flex h-8 w-8 items-center justify-center rounded-xl"
+              style={{ backgroundColor: 'var(--va-accent-soft)', color: 'var(--va-accent)' }}
+            >
+              <Flame className="h-4 w-4" fill="currentColor" aria-hidden="true" />
+            </span>
+            <span className="va-widget-num text-2xl" style={{ color: 'var(--va-accent)' }}>
+              {streak}
+            </span>
+            <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] opacity-65">
+              {t(uiLang, 'Day Streak', 'Günlük Seri')}
+            </span>
+          </div>
         </div>
 
-        <div className="mt-2 flex items-center justify-between border-t border-slate-200/60 pt-1.5 text-[10px] font-extrabold uppercase tracking-[0.14em] opacity-55 dark:border-slate-700/60">
-          <span>{firstLabel}</span>
-          <span>{t(uiLang, 'NOW', 'ŞİMDİ')}</span>
-        </div>
-      </div>
-
-      {/* Part 2: Centered Streak Counter */}
-      <div className="flex flex-col items-center justify-center border-y border-slate-200/60 py-4 dark:border-slate-700/60">
-        <div className="flex items-center gap-2.5">
-          <span
-            className="flex h-11 w-11 items-center justify-center rounded-2xl"
-            style={{
-              backgroundColor: 'var(--va-accent-soft)',
-              color: 'var(--va-accent)',
-            }}
-          >
-            <Flame className="h-6 w-6" fill="currentColor" aria-hidden="true" />
-          </span>
-          <span
-            style={{ fontFamily: SERIF, color: 'var(--va-accent)' }}
-            className="text-4xl font-bold leading-none tabular-nums"
-          >
-            {streak}
-          </span>
-        </div>
-        <span className="mt-1.5 text-[10px] font-extrabold uppercase tracking-[0.18em] opacity-60">
-          {t(uiLang, 'Day Streak', 'Günlük Seri')}
-        </span>
-      </div>
-
-      {/* Part 3: Annual Contribution Heatmap */}
-      <div>
-        <div className="overflow-x-auto pb-1">
+        {/* Right: Monday-aligned Annual Contribution Heatmap */}
+        <div className="min-w-0 overflow-x-auto pb-0.5">
           <div className="inline-flex min-w-full flex-col gap-1">
-            {/* Month labels row */}
-            <div className="flex items-center gap-[3px] pl-8 text-[10px] font-bold opacity-55">
+            <div className="flex items-center gap-[3px] pl-5 text-[9px] font-bold opacity-55">
               {weeks.map((w, idx) => (
                 <div key={idx} className="w-[10px] shrink-0 overflow-visible whitespace-nowrap">
                   {w.monthLabel ?? ''}
@@ -264,16 +265,19 @@ export function StudyActivityWidget({
             </div>
 
             <div className="flex gap-1.5">
-              {/* Weekday labels */}
-              <div className="flex w-6 shrink-0 flex-col justify-between py-[1px] text-[9px] font-bold opacity-55">
-                {weekdayLabels.map((lbl, i) => (
-                  <span key={i} className="h-[10px] leading-[10px]">
-                    {lbl}
+              <div className="flex w-3.5 shrink-0 flex-col justify-between py-[1px] text-[9px] font-extrabold opacity-60">
+                {weekdays.map((wd, i) => (
+                  <span
+                    key={i}
+                    title={wd.full}
+                    aria-label={wd.full}
+                    className="h-[10px] text-center leading-[10px]"
+                  >
+                    {wd.short}
                   </span>
                 ))}
               </div>
 
-              {/* 52 weekly columns × 7 rows */}
               <div className="flex gap-[3px]">
                 {weeks.map((week, wi) => (
                   <div key={wi} className="flex flex-col gap-[3px]">
@@ -299,7 +303,7 @@ export function StudyActivityWidget({
 }
 
 /* ============================================================================
-   WIDGET B — Four KPI Summary Cards
+   WIDGET B — Refined Four KPI Summary Cards (Single Horizontal Row on Desktop)
    ============================================================================ */
 export function KpiSummaryWidget({
   uiLang,
@@ -313,72 +317,59 @@ export function KpiSummaryWidget({
     [dailyStats, hourlyBuckets, srsMap],
   );
 
-  const totalMinutes = kpi.totalDurationMs / 60_000;
-  const timeDisplay =
-    totalMinutes >= 60
-      ? formatDurationReadable(kpi.totalDurationMs, uiLang)
-      : `${totalMinutes.toFixed(totalMinutes > 0 && totalMinutes < 10 ? 1 : 0)} ${t(uiLang, 'min', 'dk')}`;
+  const decimalMinutes = (kpi.totalDurationMs / 60_000).toFixed(1);
   const paceDisplay =
     kpi.avgSecondsPerCard !== null
       ? `${kpi.avgSecondsPerCard.toFixed(1)} ${t(uiLang, 's/card', 'sn/kart')}`
       : '—';
   const retentionDisplay = kpi.retentionPct !== null ? `${kpi.retentionPct}%` : '—';
 
-  const cardClass =
-    'va-subcard flex flex-col justify-between border border-white/50 bg-white/45 p-4 backdrop-blur-md dark:border-white/15 dark:bg-slate-900/45';
-
   return (
     <section aria-label={t(uiLang, 'Study KPIs', 'Özet İstatistikler')}>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className={cardClass}>
-          <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] opacity-60">
-            {t(uiLang, 'STUDIED', 'ÇALIŞILAN')}
-          </span>
-          <p className="mt-2 font-display text-2xl font-black tabular-nums">
-            {kpi.totalCards.toLocaleString(localeTag)}
+        {/* Card 1 — STUDIED */}
+        <div className="va-widget-kpi flex flex-col justify-between p-3.5 sm:p-4">
+          <span className="va-widget-title">{t(uiLang, 'STUDIED', 'ÇALIŞILAN')}</span>
+          <p className="va-widget-num mt-2 text-lg sm:text-xl">
+            {kpi.totalCards.toLocaleString(localeTag)} {t(uiLang, 'cards', 'kart')}
           </p>
-          <span className="mt-0.5 text-xs font-semibold opacity-65">
-            {t(uiLang, 'cards', 'kart')}
-          </span>
         </div>
 
-        <div className={cardClass}>
-          <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] opacity-60">
-            {t(uiLang, 'TIME', 'SÜRE')}
-          </span>
-          <p className="mt-2 font-display text-2xl font-black tabular-nums">{timeDisplay}</p>
-          <span className="mt-0.5 text-xs font-semibold opacity-65">
-            {t(uiLang, 'total study', 'toplam süre')}
-          </span>
+        {/* Card 2 — TIME */}
+        <div className="va-widget-kpi flex flex-col justify-between p-3.5 sm:p-4">
+          <span className="va-widget-title">{t(uiLang, 'TIME', 'SÜRE')}</span>
+          <p className="va-widget-num mt-2 text-lg sm:text-xl">
+            {decimalMinutes} {t(uiLang, 'min', 'dk')}
+          </p>
         </div>
 
-        <div className={cardClass}>
-          <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] opacity-60">
-            {t(uiLang, 'PACE', 'HIZ')}
-          </span>
-          <p className="mt-2 font-display text-2xl font-black tabular-nums">{paceDisplay}</p>
-          <span className="mt-0.5 text-xs font-semibold opacity-65">
-            {t(uiLang, 'avg per card', 'kart başı ort.')}
-          </span>
+        {/* Card 3 — PACE */}
+        <div className="va-widget-kpi flex flex-col justify-between p-3.5 sm:p-4">
+          <span className="va-widget-title">{t(uiLang, 'PACE', 'HIZ')}</span>
+          <p className="va-widget-num mt-2 text-lg sm:text-xl">{paceDisplay}</p>
         </div>
 
-        <div className={cardClass}>
-          <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] opacity-60">
-            {t(uiLang, 'RETENTION', 'AKILDA KALMA')}
-          </span>
-          <p className="mt-2 font-display text-2xl font-black tabular-nums">{retentionDisplay}</p>
-          <div className="mt-1 flex items-center gap-0.5" aria-label={`${kpi.starRating}/5`}>
-            {Array.from({ length: 5 }, (_, i) => (
-              <Star
-                key={i}
-                className="h-3.5 w-3.5"
-                style={{
-                  color: i < kpi.starRating ? 'var(--va-accent)' : 'color-mix(in srgb, currentColor 25%, transparent)',
-                }}
-                fill={i < kpi.starRating ? 'currentColor' : 'none'}
-                aria-hidden="true"
-              />
-            ))}
+        {/* Card 4 — RETENTION */}
+        <div className="va-widget-kpi flex flex-col justify-between p-3.5 sm:p-4">
+          <span className="va-widget-title">{t(uiLang, 'RETENTION', 'AKILDA KALMA')}</span>
+          <div className="mt-2 flex flex-col gap-1">
+            <p className="va-widget-num text-lg sm:text-xl">{retentionDisplay}</p>
+            <div className="flex items-center gap-0.5" aria-label={`${kpi.starRating}/5`}>
+              {Array.from({ length: 5 }, (_, i) => {
+                const filled = i < kpi.starRating;
+                return (
+                  <Star
+                    key={i}
+                    className="h-3.5 w-3.5"
+                    style={{
+                      color: filled ? '#14b8a6' : 'color-mix(in srgb, currentColor 26%, transparent)',
+                    }}
+                    fill={filled ? '#14b8a6' : 'none'}
+                    aria-hidden="true"
+                  />
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
@@ -387,7 +378,7 @@ export function KpiSummaryWidget({
 }
 
 /* ============================================================================
-   WIDGET C — Interactive Activity Heatmap (Year / Month / Week)
+   WIDGET C — Interactive Activity Heatmap (Monday-First Aligned Year/Month/Week)
    ============================================================================ */
 export function ActivityHeatmapWidget({
   uiLang,
@@ -405,14 +396,15 @@ export function ActivityHeatmapWidget({
     () => getMergedDailyActivity(dailyStats, hourlyBuckets),
     [dailyStats, hourlyBuckets],
   );
+  const weekdays = useMemo(() => getWeekdayLabels(uiLang), [uiLang]);
 
-  // Full year grid for selected `year`
+  // Exact Monday-first annual grid for `year` (handles leap years accurately)
   const yearGrid = useMemo(() => {
     const start = new Date(year, 0, 1);
-    const padStart = start.getDay();
+    const padStart = mondayWeekdayIndex(start);
     const gridStart = new Date(year, 0, 1 - padStart);
     const end = new Date(year, 11, 31);
-    const totalDays = Math.ceil((end.getTime() - gridStart.getTime()) / 86_400_000) + 1;
+    const totalDays = Math.round((end.getTime() - gridStart.getTime()) / 86_400_000) + 1;
     const totalWeeks = Math.ceil(totalDays / 7);
 
     let maxCards = 0;
@@ -451,7 +443,7 @@ export function ActivityHeatmapWidget({
     return weeks;
   }, [year, merged, localeTag]);
 
-  // Month mode: current month of selected year
+  // Month mode: exact Monday-first alignment
   const monthIndex = year === currentYear ? now.getMonth() : 0;
   const monthData = useMemo(() => {
     const first = new Date(year, monthIndex, 1);
@@ -466,42 +458,38 @@ export function ActivityHeatmapWidget({
     });
     return {
       title: first.toLocaleDateString(localeTag, { month: 'long', year: 'numeric' }),
-      leading: first.getDay(),
+      leading: mondayWeekdayIndex(first),
       days: raw.map((x) => ({ ...x, level: intensityLevel(x.cards, maxCards) })),
     };
   }, [year, monthIndex, merged, localeTag]);
 
-  // Week mode: last 7 days (or last week of selected past year)
+  // Week mode: Monday -> Sunday of current week (or last week of selected past year)
   const weekDays = useMemo(() => {
-    const anchor = year === currentYear ? new Date(now) : new Date(year, 11, 31);
+    const anchor = year === currentYear ? new Date(now.getFullYear(), now.getMonth(), now.getDate()) : new Date(year, 11, 31);
+    const monday = new Date(anchor);
+    monday.setDate(anchor.getDate() - mondayWeekdayIndex(anchor));
     let maxCards = 0;
     const list = Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(anchor);
-      d.setDate(anchor.getDate() - (6 - i));
+      const d = new Date(monday);
+      d.setDate(monday.getDate() + i);
       const ds = dateKey(d);
       const cards = merged.get(ds)?.cards ?? 0;
       if (cards > maxCards) maxCards = cards;
       return {
         dateStr: ds,
-        label: d.toLocaleDateString(localeTag, { weekday: 'short' }),
+        weekday: weekdays[i],
         dayNum: d.getDate(),
         cards,
       };
     });
     return list.map((x) => ({ ...x, level: intensityLevel(x.cards, maxCards) }));
-  }, [year, currentYear, merged, localeTag]);
-
-  const weekdayShort =
-    uiLang === 'tr' ? ['P', 'Pt', 'S', 'Ç', 'P', 'C', 'Ct'] : ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  }, [year, currentYear, merged, weekdays]);
 
   return (
-    <section className="va-card space-y-4 p-5 sm:p-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <h3 className="font-display text-base font-extrabold">
-            {t(uiLang, 'Activity', 'Aktivite')}
-          </h3>
+    <section className="va-card va-widget-card space-y-4 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5">
+          <h3 className="va-widget-title">{t(uiLang, 'Activity', 'Aktivite')}</h3>
           <div className="va-inset inline-flex items-center gap-1 px-1.5 py-0.5 text-xs font-extrabold tabular-nums">
             <button
               type="button"
@@ -528,7 +516,6 @@ export function ActivityHeatmapWidget({
           </span>
         </div>
 
-        {/* Mode toggle: Year / Month / Week */}
         <div className="va-inset inline-flex p-0.5 text-xs font-extrabold" role="tablist">
           {(
             [
@@ -553,11 +540,10 @@ export function ActivityHeatmapWidget({
         </div>
       </div>
 
-      {/* Main Visualization */}
       {mode === 'year' && (
         <div className="overflow-x-auto pb-1">
           <div className="inline-flex min-w-full flex-col gap-1">
-            <div className="flex gap-[4px] pl-6 text-[10px] font-bold opacity-55">
+            <div className="flex gap-[4px] pl-5 text-[9.5px] font-bold opacity-55">
               {yearGrid.map((w, i) => (
                 <div key={i} className="w-[10px] shrink-0 overflow-visible whitespace-nowrap">
                   {w.monthLabel ?? ''}
@@ -565,10 +551,15 @@ export function ActivityHeatmapWidget({
               ))}
             </div>
             <div className="flex gap-1.5">
-              <div className="flex w-4 shrink-0 flex-col justify-between text-[9px] font-bold opacity-55">
-                {weekdayShort.map((lbl, i) => (
-                  <span key={i} className="h-[10px] leading-[10px]">
-                    {i % 2 === 1 ? lbl : ''}
+              <div className="flex w-3.5 shrink-0 flex-col justify-between text-[9px] font-extrabold opacity-60">
+                {weekdays.map((wd, i) => (
+                  <span
+                    key={i}
+                    title={wd.full}
+                    aria-label={wd.full}
+                    className="h-[10px] text-center leading-[10px]"
+                  >
+                    {wd.short}
                   </span>
                 ))}
               </div>
@@ -594,12 +585,12 @@ export function ActivityHeatmapWidget({
       )}
 
       {mode === 'month' && (
-        <div className="space-y-3">
-          <p className="text-xs font-extrabold uppercase tracking-wider opacity-65">{monthData.title}</p>
+        <div className="space-y-2.5">
+          <p className="va-widget-caption uppercase tracking-wider">{monthData.title}</p>
           <div className="grid grid-cols-7 gap-2 text-center">
-            {weekdayShort.map((lbl, i) => (
-              <span key={i} className="text-[10px] font-bold opacity-50">
-                {lbl}
+            {weekdays.map((wd, i) => (
+              <span key={i} title={wd.full} aria-label={wd.full} className="text-[10px] font-extrabold opacity-55">
+                {wd.short}
               </span>
             ))}
             {Array.from({ length: monthData.leading }, (_, i) => (
@@ -609,10 +600,10 @@ export function ActivityHeatmapWidget({
               <div
                 key={d.dateStr}
                 title={`${d.dateStr}: ${d.cards} ${t(uiLang, 'cards', 'kart')}`}
-                className="flex flex-col items-center gap-1 py-1"
+                className="flex flex-col items-center py-0.5"
               >
                 <span
-                  className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold tabular-nums"
+                  className="va-widget-num flex h-7 w-7 items-center justify-center rounded-full text-xs"
                   style={{
                     backgroundColor: tealHeatColor(d.level),
                     color: d.level >= 2 ? '#ffffff' : undefined,
@@ -629,10 +620,12 @@ export function ActivityHeatmapWidget({
       {mode === 'week' && (
         <div className="grid grid-cols-7 gap-2 text-center">
           {weekDays.map((d) => (
-            <div key={d.dateStr} className="va-inset flex flex-col items-center gap-1.5 p-2.5">
-              <span className="text-[10px] font-bold uppercase opacity-60">{d.label}</span>
+            <div key={d.dateStr} className="va-inset flex flex-col items-center gap-1.5 p-2">
+              <span title={d.weekday.full} aria-label={d.weekday.full} className="text-[10px] font-extrabold opacity-60">
+                {d.weekday.short}
+              </span>
               <span
-                className="flex h-9 w-9 items-center justify-center rounded-full text-xs font-black tabular-nums"
+                className="va-widget-num flex h-8 w-8 items-center justify-center rounded-full text-xs"
                 style={{
                   backgroundColor: tealHeatColor(d.level),
                   color: d.level >= 2 ? '#ffffff' : undefined,
@@ -640,7 +633,7 @@ export function ActivityHeatmapWidget({
               >
                 {d.cards}
               </span>
-              <span className="text-[10px] font-semibold opacity-55">{d.dayNum}</span>
+              <span className="text-[10px] font-semibold opacity-55 tabular-nums">{d.dayNum}</span>
             </div>
           ))}
         </div>
@@ -650,13 +643,13 @@ export function ActivityHeatmapWidget({
 }
 
 /* ============================================================================
-   WIDGET D — Study Hours by Month (Warm Espresso & Pastel Gradients)
+   WIDGET D — Study Hours by Month (Theme-Consistent Card + Pastel Columns)
    ============================================================================ */
 const MONTH_COLUMN_GRADIENTS = [
-  'linear-gradient(180deg, #f6e7d8 0%, #d8b594 100%)', // cream -> sand
-  'linear-gradient(180deg, #cfe7d1 0%, #8fb996 100%)', // pastel sage green
-  'linear-gradient(180deg, #f8d8be 0%, #e19f78 100%)', // warm peach
-  'linear-gradient(180deg, #efe2c6 0%, #c8ad7f 100%)', // soft sand
+  'linear-gradient(180deg, #f6e7d8 0%, #d8b594 100%)',
+  'linear-gradient(180deg, #cfe7d1 0%, #8fb996 100%)',
+  'linear-gradient(180deg, #f8d8be 0%, #e19f78 100%)',
+  'linear-gradient(180deg, #efe2c6 0%, #c8ad7f 100%)',
 ];
 
 export function StudyHoursMonthWidget({
@@ -672,25 +665,20 @@ export function StudyHoursMonthWidget({
   );
 
   return (
-    <section
-      className="va-card overflow-hidden p-5 sm:p-6"
-      style={{
-        background: 'linear-gradient(160deg, #2b2019 0%, #1d1510 100%)',
-        color: '#f5ece4',
-        borderColor: 'rgba(245, 215, 185, 0.18)',
-      }}
-    >
+    <section className="va-card va-widget-card p-4">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-display text-base font-extrabold text-[#faf2ea]">
+        <h3 className="va-widget-title">
           {t(uiLang, 'Study Hours by Month', 'Aylık Çalışma Süresi')}
         </h3>
-        <span className="text-xs font-bold text-[#d2b8a3] tabular-nums">{year}</span>
+        <span className="va-widget-caption tabular-nums">{year}</span>
       </div>
 
-      <div className="mt-6 flex h-44 items-end gap-1.5 sm:gap-2.5">
+      <div className="mt-4 flex h-36 items-end gap-1.5 sm:gap-2">
         {months.map((m, idx) => {
           const active = m.durationMs > 0;
-          const pct = active ? Math.max(14, Math.round((m.durationMs / Math.max(1, maxDurationMs)) * 100)) : 6;
+          const pct = active
+            ? Math.max(16, Math.round((m.durationMs / Math.max(1, maxDurationMs)) * 100))
+            : 6;
           const label = formatHoursBadge(m.durationMs, uiLang);
           return (
             <div
@@ -698,19 +686,19 @@ export function StudyHoursMonthWidget({
               className="flex h-full min-w-0 flex-1 flex-col items-center justify-end"
               title={`${m.longLabel} ${year}: ${formatDurationReadable(m.durationMs, uiLang)} (${m.cards} ${t(uiLang, 'cards', 'kart')})`}
             >
-              <span className="mb-1.5 min-h-[14px] text-[10px] font-bold text-[#ebd6c3] tabular-nums">
+              <span className="va-widget-num mb-1 min-h-[13px] text-[10px] opacity-80">
                 {label}
               </span>
               <div
-                className="w-full max-w-[28px] rounded-t-xl transition-all duration-500"
+                className="w-full max-w-[26px] rounded-t-lg transition-all duration-500"
                 style={{
                   height: `${pct}%`,
                   background: active
                     ? MONTH_COLUMN_GRADIENTS[idx % MONTH_COLUMN_GRADIENTS.length]
-                    : 'rgba(245, 236, 228, 0.12)',
+                    : 'color-mix(in srgb, currentColor 11%, transparent)',
                 }}
               />
-              <span className="mt-2 text-[10px] font-bold text-[#bba08b]">
+              <span className="mt-1.5 text-[10px] font-bold opacity-60">
                 {m.shortLabel.slice(0, 3)}
               </span>
             </div>
@@ -718,11 +706,11 @@ export function StudyHoursMonthWidget({
         })}
       </div>
 
-      <p className="mt-4 border-t border-white/10 pt-3 text-xs font-semibold text-[#dfcab7]">
+      <p className="va-widget-divider va-widget-caption mt-3 border-t pt-2.5">
         {busiest && busiest.durationMs > 0 ? (
           <>
             {t(uiLang, 'Busiest month:', 'En yoğun ay:')}{' '}
-            <strong className="font-extrabold text-[#fff4e8]">
+            <strong className="font-extrabold">
               {busiest.longLabel} {busiest.year} · {formatDurationReadable(busiest.durationMs, uiLang)}
             </strong>
           </>
@@ -739,47 +727,40 @@ export function StudyHoursMonthWidget({
 }
 
 /* ============================================================================
-   WIDGET E — Study Clock (7 × 24 Heatmap)
+   WIDGET E — Study Clock (Monday-First 7 × 24 Heatmap)
    ============================================================================ */
 export function StudyClockWidget({ uiLang, hourlyBuckets }: DashboardWidgetDataProps) {
   const data = useMemo(() => getStudyClockData(hourlyBuckets), [hourlyBuckets]);
-  const dayNamesShort =
-    uiLang === 'tr' ? ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'] : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const dayNamesLong =
-    uiLang === 'tr'
-      ? ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi']
-      : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const weekdays = useMemo(() => getWeekdayLabels(uiLang), [uiLang]);
 
   return (
-    <section
-      className="va-card space-y-4 p-5 sm:p-6"
-      style={{
-        background: 'linear-gradient(160deg, #211d1a 0%, #171412 100%)',
-        color: '#f3ece4',
-        borderColor: 'rgba(246, 194, 68, 0.18)',
-      }}
-    >
+    <section className="va-card va-widget-card space-y-3 p-4">
       <div className="flex items-center justify-between">
-        <h3 className="font-display text-base font-extrabold text-[#faf2ea]">
-          {t(uiLang, 'Study Clock', 'Çalışma Saati')}
-        </h3>
-        <span className="text-[11px] font-bold uppercase tracking-wider text-[#b7a595]">7 × 24</span>
+        <h3 className="va-widget-title">{t(uiLang, 'Study Clock', 'Çalışma Saati')}</h3>
+        <span className="va-widget-caption tabular-nums">7 × 24</span>
       </div>
 
       <div className="overflow-x-auto pb-1">
-        <div className="min-w-[360px] space-y-1">
+        <div className="min-w-[340px] space-y-1">
           {data.matrix.map((row, dayIdx) => (
             <div key={dayIdx} className="flex items-center gap-2">
-              <span className="w-8 shrink-0 text-[10px] font-bold text-[#a9988a]">
-                {dayNamesShort[dayIdx]}
+              <span
+                title={weekdays[dayIdx].full}
+                aria-label={weekdays[dayIdx].full}
+                className="w-4 shrink-0 text-center text-[10px] font-extrabold opacity-65"
+              >
+                {weekdays[dayIdx].short}
               </span>
-              <div className="grid flex-1 gap-[3px]" style={{ gridTemplateColumns: 'repeat(24, minmax(0, 1fr))' }}>
+              <div
+                className="grid flex-1 gap-[3px]"
+                style={{ gridTemplateColumns: 'repeat(24, minmax(0, 1fr))' }}
+              >
                 {row.map((ms, hour) => {
                   const lvl = intensityLevel(ms, data.maxCellMs);
                   return (
                     <span
                       key={hour}
-                      title={`${dayNamesLong[dayIdx]} ${String(hour).padStart(2, '0')}:00 · ${formatDurationReadable(ms, uiLang)}`}
+                      title={`${weekdays[dayIdx].full} ${String(hour).padStart(2, '0')}:00 · ${formatDurationReadable(ms, uiLang)}`}
                       className="aspect-square w-full rounded-[3px]"
                       style={{ backgroundColor: warmHeatColor(lvl) }}
                     />
@@ -789,9 +770,8 @@ export function StudyClockWidget({ uiLang, hourlyBuckets }: DashboardWidgetDataP
             </div>
           ))}
 
-          {/* Hour labels at 00:00, 06:00, 12:00, 18:00 */}
-          <div className="flex items-center gap-2 pt-1 text-[10px] font-bold text-[#a9988a] tabular-nums">
-            <span className="w-8 shrink-0" />
+          <div className="flex items-center gap-2 pt-1 text-[10px] font-bold opacity-60 tabular-nums">
+            <span className="w-4 shrink-0" />
             <div className="grid flex-1 grid-cols-4">
               <span>00:00</span>
               <span>06:00</span>
@@ -802,20 +782,20 @@ export function StudyClockWidget({ uiLang, hourlyBuckets }: DashboardWidgetDataP
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-x-6 gap-y-1 border-t border-white/10 pt-3 text-xs font-semibold text-[#d7c6b6]">
+      <div className="va-widget-divider va-widget-caption flex flex-wrap gap-x-5 gap-y-1 border-t pt-2.5">
         {data.busiestHour && data.busiestDay ? (
           <>
             <span>
               {t(uiLang, 'Busiest hour:', 'En yoğun saat:')}{' '}
-              <strong className="font-extrabold text-[#f6c244] tabular-nums">
+              <strong className="font-extrabold tabular-nums">
                 {String(data.busiestHour.hour).padStart(2, '0')}:00 ·{' '}
                 {formatDurationReadable(data.busiestHour.durationMs, uiLang)}
               </strong>
             </span>
             <span>
               {t(uiLang, 'Busiest day:', 'En yoğun gün:')}{' '}
-              <strong className="font-extrabold text-[#f6c244]">
-                {dayNamesLong[data.busiestDay.weekday]} ·{' '}
+              <strong className="font-extrabold">
+                {weekdays[data.busiestDay.mondayIdx].full} ·{' '}
                 {formatDurationReadable(data.busiestDay.durationMs, uiLang)}
               </strong>
             </span>
@@ -835,7 +815,7 @@ export function StudyClockWidget({ uiLang, hourlyBuckets }: DashboardWidgetDataP
 }
 
 /* ============================================================================
-   WIDGET F — Study Calendar (3 × 4 Annual Calendar Heatmap)
+   WIDGET F — Study Calendar (Monday-First 3 × 4 Annual Calendar Heatmap)
    ============================================================================ */
 export function StudyCalendarWidget({
   uiLang,
@@ -850,29 +830,18 @@ export function StudyCalendarWidget({
     () => getAnnualCalendarData(dailyStats, hourlyBuckets, year, localeTag),
     [dailyStats, hourlyBuckets, year, localeTag],
   );
-
-  const weekdayInitials =
-    uiLang === 'tr' ? ['P', 'P', 'S', 'Ç', 'P', 'C', 'C'] : ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  const weekdays = useMemo(() => getWeekdayLabels(uiLang), [uiLang]);
 
   return (
-    <section
-      className="va-card space-y-5 p-5 sm:p-6"
-      style={{
-        background: 'linear-gradient(160deg, #211d1a 0%, #171412 100%)',
-        color: '#f3ece4',
-        borderColor: 'rgba(246, 194, 68, 0.18)',
-      }}
-    >
+    <section className="va-card va-widget-card space-y-4 p-4">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-display text-base font-extrabold text-[#faf2ea]">
-          {t(uiLang, 'Study Calendar', 'Çalışma Takvimi')}
-        </h3>
-        <div className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-1.5 py-0.5 text-xs font-extrabold tabular-nums">
+        <h3 className="va-widget-title">{t(uiLang, 'Study Calendar', 'Çalışma Takvimi')}</h3>
+        <div className="va-inset inline-flex items-center gap-1 px-1.5 py-0.5 text-xs font-extrabold tabular-nums">
           <button
             type="button"
             onClick={() => setYear((y) => y - 1)}
             aria-label={t(uiLang, 'Previous year', 'Önceki yıl')}
-            className="rounded p-1 hover:bg-white/10 cursor-pointer"
+            className="rounded p-1 hover:bg-slate-200/70 dark:hover:bg-slate-700 cursor-pointer"
           >
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -882,24 +851,28 @@ export function StudyCalendarWidget({
             disabled={year >= currentYear}
             onClick={() => setYear((y) => Math.min(currentYear, y + 1))}
             aria-label={t(uiLang, 'Next year', 'Sonraki yıl')}
-            className="rounded p-1 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+            className="rounded p-1 hover:bg-slate-200/70 disabled:opacity-35 dark:hover:bg-slate-700 cursor-pointer"
           >
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      {/* 3 columns × 4 rows of 12 monthly calendar blocks */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         {months.map((m) => (
           <div key={m.monthIndex} className="space-y-1.5">
-            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#d4bfa9]">
+            <p className="text-[11px] font-extrabold uppercase tracking-wider opacity-75">
               {m.label}
             </p>
             <div className="grid grid-cols-7 gap-[3px]">
-              {weekdayInitials.map((w, i) => (
-                <span key={i} className="text-center text-[8px] font-bold text-[#8a7a6d]">
-                  {w}
+              {weekdays.map((wd, i) => (
+                <span
+                  key={i}
+                  title={wd.full}
+                  aria-label={wd.full}
+                  className="text-center text-[8.5px] font-extrabold opacity-55"
+                >
+                  {wd.short}
                 </span>
               ))}
               {Array.from({ length: m.leadingEmpty }, (_, i) => (
@@ -908,7 +881,7 @@ export function StudyCalendarWidget({
               {m.days.map((d) => (
                 <span
                   key={d.dateStr}
-                  title={`${d.dateStr}: ${d.cards} ${t(uiLang, 'cards', 'kart')} · ${formatDurationReadable(d.durationMs, uiLang)}`}
+                  title={`${d.dateStr} (${weekdays[d.weekdayIdx].full}): ${d.cards} ${t(uiLang, 'cards', 'kart')} · ${formatDurationReadable(d.durationMs, uiLang)}`}
                   className="aspect-square w-full rounded-[3px]"
                   style={{ backgroundColor: warmHeatColor(d.level) }}
                 />
@@ -918,11 +891,11 @@ export function StudyCalendarWidget({
         ))}
       </div>
 
-      <p className="border-t border-white/10 pt-3 text-xs font-semibold text-[#d7c6b6]">
+      <p className="va-widget-divider va-widget-caption border-t pt-2.5">
         {busiestDay ? (
           <>
             {t(uiLang, 'Busiest day:', 'En yoğun gün:')}{' '}
-            <strong className="font-extrabold text-[#f6c244]">
+            <strong className="font-extrabold">
               {busiestDay.date.toLocaleDateString(localeTag, {
                 weekday: 'short',
                 month: 'short',
@@ -945,7 +918,7 @@ export function StudyCalendarWidget({
   );
 }
 
-/** Renders the widget component matching `id` using real user activity data. */
+/** Renders any of the 9 dashboard widgets using real user activity data. */
 export function DashboardWidgetRenderer({
   id,
   ...props
@@ -963,5 +936,11 @@ export function DashboardWidgetRenderer({
       return <StudyClockWidget {...props} />;
     case 'study-calendar':
       return <StudyCalendarWidget {...props} />;
+    case 'activity-combo':
+      return <ActivityComboWidget {...props} />;
+    case 'cards-donut':
+      return <CardsDonutWidget {...props} />;
+    case 'retention-curve':
+      return <RetentionCurveWidget {...props} />;
   }
 }
