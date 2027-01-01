@@ -67,14 +67,27 @@ import {
   syncThemeUnlocksForXp,
   type ThemeStoreEntry,
 } from './lib/themeStore';
+import {
+  DEFAULT_DASHBOARD_WIDGETS,
+  loadDashboardWidgets,
+  restoreDefaultDashboardWidgets,
+  saveDashboardWidgets,
+  syncWidgetUnlocksForXp,
+  type DashboardWidgetId,
+} from './lib/widgetStore';
+import {
+  loadUserActivityLog,
+  recordStudyAnswerEvent,
+  type UserHourlyActivityMap,
+} from './lib/activityLog';
 import { XpCounter } from './components/XpCounter';
 import { ThemeUnlockModal } from './components/ThemeUnlockModal';
 import {
-  FirstVisitGooglePrompt,
   GoogleSignInTopButton,
-  dismissFirstVisitGooglePrompt,
-  shouldShowFirstVisitGooglePrompt,
+  isFirstVisitGoogleHighlight,
+  markGoogleHighlightSeen,
 } from './components/GoogleSignInEntry';
+import type { StoreSection } from './components/ThemeStoreView';
 import {
   cloudEnabled,
   getSession,
@@ -215,11 +228,20 @@ export default function App() {
   const [showOnboardingPrompt, setShowOnboardingPrompt] = useState(false);
   const onboardingOpenedAtRef = useRef<number | null>(null);
   const [unlockedThemeIds, setUnlockedThemeIds] = useState<VisualThemeId[]>(['liquid-glass', 'osmo']);
+  const [unlockedWidgetIds, setUnlockedWidgetIds] = useState<DashboardWidgetId[]>([...DEFAULT_DASHBOARD_WIDGETS]);
+  const [dashboardWidgets, setDashboardWidgets] = useState<DashboardWidgetId[]>(() =>
+    loadDashboardWidgets(workspace.activeUserId),
+  );
+  const [hourlyBuckets, setHourlyBuckets] = useState<UserHourlyActivityMap>(() =>
+    loadUserActivityLog(workspace.activeUserId),
+  );
+  const [storeSection, setStoreSection] = useState<StoreSection>('themes');
   const [unlockQueue, setUnlockQueue] = useState<ThemeStoreEntry[]>([]);
   const [hasNewThemeUnlock, setHasNewThemeUnlock] = useState(false);
   const xpTrackerRef = useRef<{ userId: string; xp: number } | null>(null);
-  const [googleAuthChecked, setGoogleAuthChecked] = useState(() => !cloudEnabled);
-  const [showGoogleFirstVisit, setShowGoogleFirstVisit] = useState(false);
+  const [googleFirstVisitHighlight, setGoogleFirstVisitHighlight] = useState(() =>
+    isFirstVisitGoogleHighlight(),
+  );
   const [googleAuthBusy, setGoogleAuthBusy] = useState(false);
   const [builderRequest, setBuilderRequest] = useState<{ n: number; mode: 'write' | 'paste' | 'ai' | 'anki' } | null>(null);
   const [game, setGame] = useState<{ deck: VocabularyDeck; kind: GameKind } | null>(null);
@@ -607,6 +629,7 @@ export default function App() {
       answer,
     );
     setWorkspace(nextWs);
+    setHourlyBuckets(recordStudyAnswerEvent(workspace.activeUserId, responseMs, result.isCorrect));
     return result;
   };
 
@@ -909,7 +932,7 @@ export default function App() {
     navItems[5],
   ];
 
-  // Sync unlocked themes with cumulative XP (never spends XP, never duplicates unlock events)
+  // Sync unlocked themes and widgets with cumulative XP (never spends XP, never duplicates events)
   useEffect(() => {
     const uid = activeProfile.id;
     const xp = activeProfile.xp_total;
@@ -918,11 +941,20 @@ export default function App() {
     const earnedMoreXp = Boolean(prev && prev.userId === uid && xp > prev.xp);
     xpTrackerRef.current = { userId: uid, xp };
 
+    if (isInitialOrUserSwitch) {
+      setDashboardWidgets(loadDashboardWidgets(uid));
+      setHourlyBuckets(loadUserActivityLog(uid));
+    }
+
     const { unlockedIds, newlyUnlocked } = syncThemeUnlocksForXp(uid, xp, {
       celebrate: earnedMoreXp,
       activeThemeId: isInitialOrUserSwitch ? themeSettings.visualTheme : undefined,
     });
     setUnlockedThemeIds(unlockedIds);
+
+    const { unlockedIds: nextWidgetUnlocks, newlyUnlocked: newlyUnlockedWidgets } =
+      syncWidgetUnlocksForXp(uid, xp, { celebrate: earnedMoreXp });
+    setUnlockedWidgetIds(nextWidgetUnlocks);
 
     if (newlyUnlocked.length > 0) {
       setUnlockQueue((q) => {
@@ -931,6 +963,19 @@ export default function App() {
         return additions.length > 0 ? [...q, ...additions] : q;
       });
       setHasNewThemeUnlock(true);
+    } else if (newlyUnlockedWidgets.length > 0) {
+      const names = newlyUnlockedWidgets
+        .map((w) => (uiLang === 'tr' ? w.widget.nameTr : w.widget.nameEn))
+        .join(', ');
+      setBannerInfo(
+        t(
+          uiLang,
+          `New widget unlocked: ${names}! Add it from the Store or Edit Dashboard.`,
+          `Yeni widget açıldı: ${names}! Mağazadan veya Paneli Düzenle’den ekleyebilirsin.`,
+        ),
+      );
+      setHasNewThemeUnlock(true);
+      playSfx('unlock');
     } else if (earnedMoreXp && activeTab !== 'study') {
       playSfx('xp');
     }
@@ -942,40 +987,16 @@ export default function App() {
     [activeProfile.xp_total, unlockedThemeIds],
   );
 
-  // Wait for initial session check before deciding whether to show the first-visit Google prompt
+  // Once authenticated, mark first-visit highlight seen
   useEffect(() => {
-    if (!cloudEnabled) {
-      setGoogleAuthChecked(true);
-      return;
-    }
-    let alive = true;
-    void getSession()
-      .then(() => {
-        if (alive) setGoogleAuthChecked(true);
-      })
-      .catch(() => {
-        if (alive) setGoogleAuthChecked(true);
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!googleAuthChecked) return;
-    if (session) {
-      dismissFirstVisitGooglePrompt();
-      setShowGoogleFirstVisit(false);
-      return;
-    }
-    if (!sharedDeckCode && shouldShowFirstVisitGooglePrompt()) {
-      setShowGoogleFirstVisit(true);
-    }
-  }, [googleAuthChecked, session, sharedDeckCode]);
+    if (!session) return;
+    markGoogleHighlightSeen();
+    setGoogleFirstVisitHighlight(false);
+  }, [session]);
 
   const handleGoogleSignIn = useCallback(async () => {
-    dismissFirstVisitGooglePrompt();
-    setShowGoogleFirstVisit(false);
+    markGoogleHighlightSeen();
+    setGoogleFirstVisitHighlight(false);
     if (!cloudEnabled) {
       setAuthModalOpen(true);
       return;
@@ -996,8 +1017,36 @@ export default function App() {
 
   const openThemeStore = useCallback(() => {
     setHasNewThemeUnlock(false);
+    setStoreSection('themes');
     navigateTab('store');
   }, [navigateTab]);
+
+  const openWidgetStore = useCallback(() => {
+    setHasNewThemeUnlock(false);
+    setStoreSection('widgets');
+    navigateTab('store');
+  }, [navigateTab]);
+
+  const handleChangeDashboardWidgets = useCallback(
+    (next: DashboardWidgetId[]) => {
+      setDashboardWidgets(saveDashboardWidgets(activeProfile.id, next));
+    },
+    [activeProfile.id],
+  );
+
+  const handleRestoreDefaultWidgets = useCallback(() => {
+    setDashboardWidgets(restoreDefaultDashboardWidgets(activeProfile.id));
+  }, [activeProfile.id]);
+
+  const handleToggleDashboardWidget = useCallback(
+    (id: DashboardWidgetId) => {
+      setDashboardWidgets((prev) => {
+        const next = prev.includes(id) ? prev.filter((w) => w !== id) : [...prev, id];
+        return saveDashboardWidgets(activeProfile.id, next);
+      });
+    },
+    [activeProfile.id],
+  );
 
   const activeCourseId: CourseId =
     activeDeck?.id === JA_KANJI_DECK_ID
@@ -1240,6 +1289,7 @@ export default function App() {
                 <GoogleSignInTopButton
                   uiLang={uiLang}
                   compact
+                  prominent={googleFirstVisitHighlight}
                   busy={googleAuthBusy}
                   onClick={() => void handleGoogleSignIn()}
                 />
@@ -1256,27 +1306,17 @@ export default function App() {
             </div>
           </header>
 
-          {/* Desktop top-right bar: immediate Google sign-in entry point when unauthenticated */}
+          {/* Desktop top-right bar: single clean Google sign-in entry point when unauthenticated */}
           {!immersive && !session && (
             <div className="mx-auto hidden max-w-5xl items-center justify-end px-4 pt-4 sm:px-6 md:flex">
               <GoogleSignInTopButton
                 uiLang={uiLang}
+                prominent={googleFirstVisitHighlight}
                 busy={googleAuthBusy}
                 onClick={() => void handleGoogleSignIn()}
               />
             </div>
           )}
-
-          <FirstVisitGooglePrompt
-            visible={!immersive && !session && !showOnboarding && showGoogleFirstVisit}
-            uiLang={uiLang}
-            busy={googleAuthBusy}
-            onSignIn={() => void handleGoogleSignIn()}
-            onDismiss={() => {
-              dismissFirstVisitGooglePrompt();
-              setShowGoogleFirstVisit(false);
-            }}
-          />
 
       <main className={`mx-auto max-w-5xl px-4 sm:px-6 md:pb-12 ${!immersive && !session ? 'md:pt-4' : 'md:pt-8'} ${immersive ? 'pb-6 pt-3' : 'pb-24 pt-4'}`}>
         <Suspense fallback={<div className="py-16 text-center text-sm font-bold text-slate-400">…</div>}>
@@ -1333,9 +1373,6 @@ export default function App() {
             onOpenDecks={() => navigateTab('decks')}
             onOpenSocial={() => navigateTab('social')}
             onOpenProgress={() => navigateTab('progress')}
-            onOpenThemeStore={openThemeStore}
-            nextThemeUnlock={nextThemeUnlock}
-            hasNewThemeUnlock={hasNewThemeUnlock}
             onOpenAdd={() => setAddOpen(true)}
             decks={activeDecks.filter((d) => !d.is_official)}
             onStartDeck={(deck) => {
@@ -1344,6 +1381,12 @@ export default function App() {
               navigateTab('study');
               setSessionSeed((s) => s + 1);
             }}
+            hourlyBuckets={hourlyBuckets}
+            activeWidgets={dashboardWidgets}
+            unlockedWidgetIds={unlockedWidgetIds}
+            onChangeDashboardWidgets={handleChangeDashboardWidgets}
+            onRestoreDefaultWidgets={handleRestoreDefaultWidgets}
+            onOpenWidgetStore={openWidgetStore}
           />
         ) : activeTab === 'study' ? (
           <StudyArena
@@ -1619,6 +1662,10 @@ export default function App() {
             profile={activeProfile}
             uiLang={uiLang}
             unlockedThemeIds={unlockedThemeIds}
+            unlockedWidgetIds={unlockedWidgetIds}
+            activeDashboardWidgets={dashboardWidgets}
+            initialSection={storeSection}
+            onToggleDashboardWidget={handleToggleDashboardWidget}
             onStartStudying={() => {
               navigateTab('study');
               setSessionSeed((s) => s + 1);

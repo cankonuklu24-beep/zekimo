@@ -56,10 +56,31 @@ export async function signInWithEmail(email: string): Promise<void> {
 
 export type SignInProvider = 'google' | 'apple';
 
+const OAUTH_POPUP_NAME = 'zekimo_oauth_popup';
+
 export async function signInWithProvider(provider: SignInProvider): Promise<void> {
   if (!isNativeApp) {
-    const { error } = await requireCloud().auth.signInWithOAuth({ provider, options: { redirectTo: authRedirect() } });
+    // Prefer a centered OAuth popup so Zekimo stays open behind Google's consent screen;
+    // gracefully fall back to a standard same-tab redirect if popups are blocked.
+    const { data, error } = await requireCloud().auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: authRedirect(), skipBrowserRedirect: true },
+    });
     if (error) throw error;
+    if (!data?.url) throw new Error('Could not start sign-in.');
+
+    const width = 500;
+    const height = 640;
+    const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+    const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+    const popup = window.open(
+      data.url,
+      OAUTH_POPUP_NAME,
+      `popup=yes,width=${width},height=${height},left=${left},top=${top},noopener=no`,
+    );
+    if (!popup) {
+      window.location.assign(data.url);
+    }
     return;
   }
   // Inside the phone app: Google and Apple refuse to sign in inside an app's own web view,
@@ -72,6 +93,21 @@ export async function signInWithProvider(provider: SignInProvider): Promise<void
   if (!data?.url) throw new Error('Could not start sign-in.');
   const { Browser } = await import('@capacitor/browser');
   await Browser.open({ url: data.url });
+}
+
+// When the OAuth popup lands back on Zekimo after Google consent, Supabase persists the session
+// into localStorage (which automatically notifies the opener tab) and the popup closes itself.
+if (cloud && !isNativeApp && typeof window !== 'undefined' && window.name === OAUTH_POPUP_NAME && window.opener) {
+  const hasAuthReturn =
+    window.location.hash.includes('access_token=') ||
+    window.location.search.includes('code=') ||
+    window.location.hash.includes('error=') ||
+    window.location.search.includes('error=');
+  if (hasAuthReturn) {
+    void cloud.auth.getSession().finally(() => {
+      window.setTimeout(() => window.close(), 150);
+    });
+  }
 }
 
 export const signInWithGoogle = () => signInWithProvider('google');
