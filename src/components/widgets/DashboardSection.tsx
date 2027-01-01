@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, ArrowDown, ArrowUp, Check, LayoutGrid, Pencil, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import type {
   DailyStat,
@@ -35,6 +36,7 @@ interface DashboardSectionProps {
   onChangeWidgets: (next: DashboardWidgetId[]) => void;
   onRestoreDefaults: () => void;
   onOpenWidgetStore: () => void;
+  immersiveMode?: boolean;
 }
 
 export function DashboardSection({
@@ -51,10 +53,19 @@ export function DashboardSection({
   onChangeWidgets,
   onRestoreDefaults,
   onOpenWidgetStore,
+  immersiveMode = false,
 }: DashboardSectionProps) {
   const [editing, setEditing] = useState(false);
   const [showAddPicker, setShowAddPicker] = useState(false);
   const [exceedsDesktopScreen, setExceedsDesktopScreen] = useState(false);
+
+  // Exit edit mode cleanly when Immersive Mode is enabled without altering saved widgets
+  useEffect(() => {
+    if (immersiveMode) {
+      setEditing(false);
+      setShowAddPicker(false);
+    }
+  }, [immersiveMode]);
 
   const isDefaultLayout =
     activeWidgets.length === DEFAULT_DASHBOARD_WIDGETS.length &&
@@ -106,52 +117,54 @@ export function DashboardSection({
 
   return (
     <section className="mt-4 space-y-3" aria-label={t(uiLang, 'Dashboard widgets', 'Panel widgetları')}>
-      {/* Header row */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900 sm:text-lg dark:text-slate-100">
-          <LayoutGrid className="h-4 w-4 va-accent-text" aria-hidden="true" />
-          {t(uiLang, 'Your Dashboard', 'Panelin')}
-        </h2>
+      {/* Header row — hidden in Immersive Mode */}
+      {!immersiveMode && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900 sm:text-lg dark:text-slate-100">
+            <LayoutGrid className="h-4 w-4 va-accent-text" aria-hidden="true" />
+            {t(uiLang, 'Your Dashboard', 'Panelin')}
+          </h2>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onOpenWidgetStore}
-            className="va-btn-secondary inline-flex items-center gap-1.5 px-3 py-1 text-xs font-extrabold cursor-pointer"
-          >
-            <Sparkles className="h-3.5 w-3.5 va-accent-text" aria-hidden="true" />
-            {t(uiLang, 'Widget Store', 'Widget Mağazası')}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenWidgetStore}
+              className="va-btn-secondary inline-flex items-center gap-1.5 px-3 py-1 text-xs font-extrabold cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5 va-accent-text" aria-hidden="true" />
+              {t(uiLang, 'Widget Store', 'Widget Mağazası')}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setEditing((prev) => {
-                if (prev) setShowAddPicker(false);
-                return !prev;
-              });
-            }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-extrabold cursor-pointer ${
-              editing ? 'va-btn-primary' : 'va-btn-secondary'
-            }`}
-          >
-            {editing ? (
-              <>
-                <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />
-                {t(uiLang, 'Done', 'Bitti')}
-              </>
-            ) : (
-              <>
-                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                {t(uiLang, 'Edit Dashboard', 'Paneli Düzenle')}
-              </>
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditing((prev) => {
+                  if (prev) setShowAddPicker(false);
+                  return !prev;
+                });
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-extrabold cursor-pointer ${
+                editing ? 'va-btn-primary' : 'va-btn-secondary'
+              }`}
+            >
+              {editing ? (
+                <>
+                  <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />
+                  {t(uiLang, 'Done', 'Bitti')}
+                </>
+              ) : (
+                <>
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t(uiLang, 'Edit Dashboard', 'Paneli Düzenle')}
+                </>
+              )}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Custom layout overflow notice */}
-      {exceedsDesktopScreen && !isDefaultLayout && (
+      {!immersiveMode && exceedsDesktopScreen && !isDefaultLayout && (
         <div
           role="status"
           className="va-inset flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs font-bold"
@@ -178,8 +191,16 @@ export function DashboardSection({
       )}
 
       {/* Edit toolbar */}
-      {editing && (
-        <div className="va-card space-y-3 p-3.5">
+      <AnimatePresence initial={false}>
+      {!immersiveMode && editing && (
+        <motion.div
+          key="dashboard-edit-toolbar"
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+          className="va-card space-y-3 p-3.5"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-bold opacity-75">
               {t(
@@ -263,11 +284,13 @@ export function DashboardSection({
               )}
             </div>
           )}
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       {/* Active Widgets */}
       {activeWidgets.length === 0 ? (
+        !immersiveMode ? (
         <div className="va-card flex flex-col items-center gap-3 p-5 text-center">
           <p className="text-sm font-bold opacity-75">
             {t(uiLang, 'No widgets on your dashboard yet.', 'Panelinde henüz widget yok.')}
@@ -294,6 +317,7 @@ export function DashboardSection({
             </button>
           </div>
         </div>
+        ) : null
       ) : (
         <div className="space-y-3">
           {activeWidgets.map((widgetId, idx) => {

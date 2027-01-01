@@ -9,6 +9,7 @@ import type {
 } from '../types/vocab';
 import { t } from '../lib/i18n';
 import { findDuplicateEntries, parseImportPayload } from '../lib/vocabLoader';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface AdminViewProps {
   uiLang: UiLanguage;
@@ -43,6 +44,7 @@ export function AdminView({
   const [levelFilter, setLevelFilter] = useState<CefrLevel | 'ALL'>('ALL');
   const [editing, setEditing] = useState<RawVocabEntry | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [pendingDeleteDeck, setPendingDeleteDeck] = useState<VocabularyDeck | null>(null);
 
   // Import state
   const [rawImport, setRawImport] = useState('');
@@ -504,7 +506,7 @@ export function AdminView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => void onDeleteDeck(deck.id)}
+                    onClick={() => setPendingDeleteDeck(deck)}
                     className="va-btn-secondary p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
                     aria-label={t(uiLang, 'Delete deck', 'Desteyi sil')}
                   >
@@ -516,6 +518,35 @@ export function AdminView({
           </div>
         </section>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteDeck)}
+        uiLang={uiLang}
+        title={t(uiLang, 'Delete course', 'Kursu sil')}
+        message={t(
+          uiLang,
+          'Are you sure you want to delete this course?',
+          'Bu kursu silmek istediğinden emin misin?',
+        )}
+        detail={
+          pendingDeleteDeck
+            ? t(
+                uiLang,
+                `“${pendingDeleteDeck.title}” will be permanently removed. This action cannot be undone.`,
+                `“${pendingDeleteDeck.title}” kalıcı olarak silinecek. Bu işlem geri alınamaz.`,
+              )
+            : undefined
+        }
+        confirmLabel={t(uiLang, 'Delete', 'Sil')}
+        cancelLabel={t(uiLang, 'Cancel', 'İptal')}
+        onCancel={() => setPendingDeleteDeck(null)}
+        onConfirm={async () => {
+          if (!pendingDeleteDeck) return;
+          const id = pendingDeleteDeck.id;
+          await onDeleteDeck(id);
+          setPendingDeleteDeck(null);
+        }}
+      />
     </div>
   );
 }

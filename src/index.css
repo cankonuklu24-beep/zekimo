@@ -2865,3 +2865,102 @@ html.dark .va-widget-kpi {
 [data-va-theme="minimal"] .va-widget-select {
   border-radius: 0;
 }
+
+/* ---------- Global Motion Design Polish ---------- */
+:root {
+  --va-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --va-duration-fast: 150ms;
+  --va-duration-base: 220ms;
+  --va-duration-slow: 340ms;
+}
+
+.va-btn-primary,
+.va-btn-secondary {
+  transition:
+    transform var(--va-duration-fast) var(--va-ease),
+    box-shadow var(--va-duration-fast) var(--va-ease),
+    background-color var(--va-duration-fast) var(--va-ease),
+    border-color var(--va-duration-fast) var(--va-ease),
+    color var(--va-duration-fast) var(--va-ease),
+    opacity var(--va-duration-fast) var(--va-ease);
+}
+
+.va-btn-primary:hover:not(:disabled),
+.va-btn-secondary:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.va-btn-primary:active:not(:disabled),
+.va-btn-secondary:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+}
+
+.osmo-nav-link,
+.osmo-tab {
+  transition:
+    background-color var(--va-duration-fast) var(--va-ease),
+    border-color var(--va-duration-fast) var(--va-ease),
+    color var(--va-duration-fast) var(--va-ease),
+    transform var(--va-duration-fast) var(--va-ease),
+    box-shadow var(--va-duration-fast) var(--va-ease);
+}
+
+.osmo-nav-link:active,
+.osmo-tab:active {
+  transform: scale(0.98);
+}
+
+.va-card,
+.va-subcard,
+.va-widget-card,
+.va-widget-kpi {
+  transition:
+    background-color var(--va-duration-base) var(--va-ease),
+    border-color var(--va-duration-base) var(--va-ease),
+    box-shadow var(--va-duration-base) var(--va-ease),
+    transform var(--va-duration-fast) var(--va-ease);
+}
+
+.va-widget-select,
+.va-input {
+  transition:
+    border-color var(--va-duration-fast) var(--va-ease),
+    box-shadow var(--va-duration-fast) var(--va-ease),
+    background-color var(--va-duration-fast) var(--va-ease);
+}
+
+.va-widget-select:focus-visible,
+.va-input:focus-visible {
+  outline: 2px solid var(--va-accent);
+  outline-offset: 1px;
+}
+
+.va-xp-fill {
+  transition: width var(--va-duration-slow) var(--va-ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+[data-va-animations="off"] .va-btn-primary,
+[data-va-animations="off"] .va-btn-secondary,
+[data-va-animations="off"] .osmo-nav-link,
+[data-va-animations="off"] .osmo-tab,
+[data-va-animations="off"] .va-card,
+[data-va-animations="off"] .va-subcard,
+[data-va-animations="off"] .va-widget-card,
+[data-va-animations="off"] .va-widget-kpi,
+[data-va-animations="off"] .va-widget-select,
+[data-va-animations="off"] .va-input,
+[data-va-animations="off"] .va-xp-fill {
+  transition: none !important;
+  transform: none !important;
+}

@@ -38,6 +38,7 @@ import { COURSE_ICON, deckIconUrl, iconUrl, pin, pinKey, unpin, usePins } from '
 import type { UserDailyBreakdownMap, UserHourlyActivityMap } from '../lib/activityLog';
 import type { DashboardWidgetId } from '../lib/widgetStore';
 import { DashboardSection } from './widgets/DashboardSection';
+import { ConfirmDialog } from './ConfirmDialog';
 
 export type CourseId = 'es' | 'ja' | 'kana' | 'kanji' | 'radicals' | 'fr' | 'de' | 'it' | 'pt' | 'ru' | 'el' | 'ar' | 'hi' | 'ko' | 'zh' | 'en';
 
@@ -410,7 +411,8 @@ export function HomeView({
   const [picking, setPicking] = useState(false);
   const [layout, setLayout] = useState<HomeLayout>(() => loadLayout());
   const [editing, setEditing] = useState(false);
-  const { courseArt } = usePrefs();
+  const [pendingRemove, setPendingRemove] = useState<{ key: string; title: string; kind: 'course' | 'deck' } | null>(null);
+  const { courseArt, immersiveMode } = usePrefs();
 
   const updateLayout = (next: HomeLayout) => {
     setLayout(next);
@@ -610,56 +612,60 @@ export function HomeView({
 
       {/* Row 2: Compact Horizontal Courses Strip */}
       <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-base font-extrabold text-slate-900 sm:text-lg dark:text-slate-100">
-            {t(uiLang, 'Your courses', 'Kursların')}
-          </h1>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onOpenSocial}
-              className="va-btn-secondary inline-flex items-center gap-1.5 px-3 py-1 text-xs font-extrabold cursor-pointer va-radius-sm"
-            >
-              <BookOpen className="h-3.5 w-3.5 va-accent-text" aria-hidden="true" />
-              {t(uiLang, 'Library', 'Kütüphane')}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenAdd}
-              className="va-btn-secondary inline-flex items-center gap-1 px-3 py-1 text-xs font-extrabold cursor-pointer va-radius-sm"
-            >
-              <Plus className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />
-              {t(uiLang, 'Add', 'Ekle')}
-            </button>
+        {!immersiveMode && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="text-base font-extrabold text-slate-900 sm:text-lg dark:text-slate-100">
+              {t(uiLang, 'Your courses', 'Kursların')}
+            </h1>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onOpenSocial}
+                className="va-btn-secondary inline-flex items-center gap-1.5 px-3 py-1 text-xs font-extrabold cursor-pointer va-radius-sm"
+              >
+                <BookOpen className="h-3.5 w-3.5 va-accent-text" aria-hidden="true" />
+                {t(uiLang, 'Library', 'Kütüphane')}
+              </button>
+              <button
+                type="button"
+                onClick={onOpenAdd}
+                className="va-btn-secondary inline-flex items-center gap-1 px-3 py-1 text-xs font-extrabold cursor-pointer va-radius-sm"
+              >
+                <Plus className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />
+                {t(uiLang, 'Add', 'Ekle')}
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         {pinnedItems.length === 0 ? (
-          <div className="va-card flex flex-wrap items-center gap-1.5 p-3">
-            <span className="mr-1 text-xs font-bold text-slate-500 dark:text-slate-400">
-              {t(uiLang, 'Pin a course:', 'Kurs sabitle:')}
-            </span>
-            {COURSES.slice(0, 8).map((c) => (
+          !immersiveMode ? (
+            <div className="va-card flex flex-wrap items-center gap-1.5 p-3">
+              <span className="mr-1 text-xs font-bold text-slate-500 dark:text-slate-400">
+                {t(uiLang, 'Pin a course:', 'Kurs sabitle:')}
+              </span>
+              {COURSES.slice(0, 8).map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => pin(pinKey('course', c.id))}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/70 py-1 pl-1 pr-2.5 text-xs font-bold text-slate-700 hover:border-[var(--va-accent)] dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200 cursor-pointer"
+                >
+                  <img src={iconUrl(COURSE_ICON[c.id])} alt="" className="h-5 w-5" />
+                  {loc(c.title[uiLang])}
+                </button>
+              ))}
               <button
-                key={c.id}
                 type="button"
-                onClick={() => pin(pinKey('course', c.id))}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/70 py-1 pl-1 pr-2.5 text-xs font-bold text-slate-700 hover:border-[var(--va-accent)] dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200 cursor-pointer"
+                onClick={() => setPicking(true)}
+                aria-label={t(uiLang, 'Add to Home', 'Ana sayfaya ekle')}
+                className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-xs font-bold text-slate-500 hover:border-[var(--va-accent)] hover:text-[var(--va-accent)] cursor-pointer dark:border-slate-600"
               >
-                <img src={iconUrl(COURSE_ICON[c.id])} alt="" className="h-5 w-5" />
-                {loc(c.title[uiLang])}
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                {t(uiLang, 'More', 'Diğer')}
               </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setPicking(true)}
-              aria-label={t(uiLang, 'Add to Home', 'Ana sayfaya ekle')}
-              className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-xs font-bold text-slate-500 hover:border-[var(--va-accent)] hover:text-[var(--va-accent)] cursor-pointer dark:border-slate-600"
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              {t(uiLang, 'More', 'Diğer')}
-            </button>
-          </div>
+            </div>
+          ) : null
         ) : (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
             {pinnedItems.map((item) => {
@@ -695,25 +701,30 @@ export function HomeView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => unpin(item.key)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPendingRemove({ key: item.key, title, kind: item.kind });
+                    }}
                     aria-label={t(uiLang, `Remove ${title} from Home`, `${title} ana sayfadan kaldır`)}
                     title={t(uiLang, 'Remove from Home', 'Ana sayfadan kaldır')}
-                    className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/10 text-slate-500 opacity-0 transition-opacity hover:bg-rose-500 hover:text-white group-hover:opacity-100 cursor-pointer dark:bg-white/10"
+                    className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/10 text-slate-500 opacity-0 transition-all hover:bg-rose-500 hover:text-white focus:opacity-100 group-hover:opacity-100 cursor-pointer dark:bg-white/10"
                   >
                     <X className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />
                   </button>
                 </div>
               );
             })}
-            <button
-              type="button"
-              onClick={() => setPicking(true)}
-              aria-label={t(uiLang, 'Add to Home', 'Ana sayfaya ekle')}
-              className="osmo-slot flex h-[64px] items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-slate-300/80 text-xs font-extrabold text-slate-400 transition-colors hover:border-[var(--va-accent)] hover:text-[var(--va-accent)] cursor-pointer dark:border-slate-600"
-            >
-              <Plus className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
-              <span>{t(uiLang, 'Add', 'Ekle')}</span>
-            </button>
+            {!immersiveMode && (
+              <button
+                type="button"
+                onClick={() => setPicking(true)}
+                aria-label={t(uiLang, 'Add to Home', 'Ana sayfaya ekle')}
+                className="osmo-slot flex h-[64px] items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-slate-300/80 text-xs font-extrabold text-slate-400 transition-colors hover:border-[var(--va-accent)] hover:text-[var(--va-accent)] cursor-pointer dark:border-slate-600"
+              >
+                <Plus className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
+                <span>{t(uiLang, 'Add', 'Ekle')}</span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -733,6 +744,35 @@ export function HomeView({
         onChangeWidgets={onChangeDashboardWidgets}
         onRestoreDefaults={onRestoreDefaultWidgets}
         onOpenWidgetStore={onOpenWidgetStore}
+        immersiveMode={immersiveMode}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingRemove)}
+        uiLang={uiLang}
+        title={t(uiLang, 'Delete course', 'Kursu sil')}
+        message={t(
+          uiLang,
+          'Are you sure you want to delete this course?',
+          'Bu kursu silmek istediğinden emin misin?',
+        )}
+        detail={
+          pendingRemove
+            ? t(
+                uiLang,
+                `“${pendingRemove.title}” will be removed from your home screen. Your learning progress stays saved and you can add it back anytime.`,
+                `“${pendingRemove.title}” ana ekranından kaldırılacak. Öğrenme ilerlemen korunur ve istediğin zaman tekrar ekleyebilirsin.`,
+              )
+            : undefined
+        }
+        confirmLabel={t(uiLang, 'Delete', 'Sil')}
+        cancelLabel={t(uiLang, 'Cancel', 'İptal')}
+        onCancel={() => setPendingRemove(null)}
+        onConfirm={() => {
+          if (!pendingRemove) return;
+          unpin(pendingRemove.key);
+          setPendingRemove(null);
+        }}
       />
 
       {picking && (

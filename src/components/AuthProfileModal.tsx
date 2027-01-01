@@ -9,7 +9,7 @@ import type {
   UserProfile,
 } from '../types/vocab';
 import { t } from '../lib/i18n';
-import { appleSignInAvailable, cloudEnabled, deleteMyAccount, signInWithApple, signInWithEmail, signInWithGoogle, signOut } from '../lib/cloud';
+import { appleSignInAvailable, cloudEnabled, deleteMyAccount, formatAuthError, signInWithApple, signInWithEmail, signInWithGoogle, signOut } from '../lib/cloud';
 import { GoogleIcon } from './GoogleSignInEntry';
 
 interface AuthProfileModalProps {
@@ -166,7 +166,7 @@ export function AuthProfileModal({
                 </p>
                 <button
                   type="button"
-                  onClick={() => void signInWithGoogle().catch((err: Error) => setAuthMsg(err.message))}
+                  onClick={() => void signInWithGoogle().catch((err: unknown) => setAuthMsg(formatAuthError(err, uiLang)))}
                   className="va-btn-primary inline-flex w-full items-center justify-center gap-2 px-3 py-2.5 text-sm font-bold cursor-pointer"
                 >
                   <GoogleIcon className="h-4 w-4" />
@@ -175,7 +175,7 @@ export function AuthProfileModal({
                 {appleOn && (
                   <button
                     type="button"
-                    onClick={() => void signInWithApple().catch((err: Error) => setAuthMsg(err.message))}
+                    onClick={() => void signInWithApple().catch((err: unknown) => setAuthMsg(formatAuthError(err, uiLang)))}
                     className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-black px-3 py-2.5 text-sm font-bold text-white cursor-pointer dark:bg-white dark:text-black"
                   >
                     {t(uiLang, 'Continue with Apple', 'Apple ile devam et')}
@@ -192,7 +192,7 @@ export function AuthProfileModal({
                       await signInWithEmail(email.trim());
                       setAuthMsg(t(uiLang, 'Check your inbox for a sign-in link.', 'Giriş bağlantısı için e-postanı kontrol et.'));
                     } catch (err) {
-                      setAuthMsg((err as Error).message);
+                      setAuthMsg(formatAuthError(err, uiLang));
                     } finally {
                       setAuthBusy(false);
                     }

@@ -394,5 +394,13 @@
  "Your decks": "Deine Decks",
  "Your Friends": "Deine Freunde",
  "Your last 7 days": "Deine letzten 7 Tage",
- "You’ll see this again soon": "Das siehst du bald wieder"
+ "You’ll see this again soon": "Das siehst du bald wieder",
+ "Are you sure you want to delete this course?": "Möchtest du diesen Kurs wirklich löschen?",
+ "Delete course": "Kurs löschen",
+ "Deleting…": "Wird gelöscht…",
+ "Hide dashboard headings, library/add buttons, and widget controls for a cleaner workspace.": "Blendet Dashboard-Überschriften, Bibliothek-/Hinzufügen-Buttons und Widget-Steuerungen aus.",
+ "Immersive Mode": "Fokusmodus",
+ "Off": "Aus",
+ "On": "An",
+ "Tap to continue": "Tippen zum Fortfahren"
 }

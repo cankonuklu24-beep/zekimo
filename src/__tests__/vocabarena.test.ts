@@ -655,3 +655,25 @@ describe('French & Japanese (Kanji) CSV Import System', () => {
     expect(new Set(jaOpts.map((o) => o.translationText.toLowerCase())).size).toBe(4);
   });
 });
+
+import { getPrefs, setPref } from '../lib/prefs';
+
+describe('Immersive Mode Preference', () => {
+  it('defaults to false and persists changes cleanly', () => {
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+    });
+    expect(getPrefs().immersiveMode).toBe(false);
+    setPref('immersiveMode', true);
+    expect(getPrefs().immersiveMode).toBe(true);
+    expect(JSON.parse(store.get('osmo_prefs_v1') ?? '{}').immersiveMode).toBe(true);
+    setPref('immersiveMode', false);
+    expect(getPrefs().immersiveMode).toBe(false);
+  });
+});
