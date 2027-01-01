@@ -1236,8 +1236,20 @@ export function StudyArena({
             </div>
 
             {needsIntro ? (
-              /* New word: meaning first, quiz a little later */
-              <div className="va-inset mx-auto max-w-xl p-5 text-center">
+              /* New word: meaning first, quiz a little later — entire card is tappable for minimum pointer travel */
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={handleIntroDone}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleIntroDone();
+                  }
+                }}
+                aria-label={t(uiLang, 'Tap to continue', 'Devam etmek için dokun')}
+                className="va-inset osmo-card-in group/intro mx-auto max-w-xl cursor-pointer p-5 text-center transition-all hover:border-[var(--va-accent)] active:scale-[0.99]"
+              >
                 <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                   {currentCard.entryKind === 'letter' ? t(uiLang, 'New letter', 'Yeni harf') : t(uiLang, 'New word', 'Yeni kelime')}
@@ -1258,10 +1270,13 @@ export function StudyArena({
                 )}
                 <button
                   type="button"
-                  onClick={handleIntroDone}
-                  className="va-btn-primary mt-5 inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-extrabold uppercase tracking-wide cursor-pointer"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleIntroDone();
+                  }}
+                  className="va-btn-primary mt-5 inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-extrabold tracking-wide transition-transform group-hover/intro:translate-x-0.5 cursor-pointer"
                 >
-                  {t(uiLang, 'Got it', 'Anladım')}
+                  {t(uiLang, 'Tap to continue', 'Devam etmek için dokun')}
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
@@ -1393,12 +1408,20 @@ export function StudyArena({
                       </span>
                     </div>
 
-                    {isRevealed && opt.isCorrect && (
-                      <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                    )}
-                    {isRevealed && isSelected && !opt.isCorrect && (
-                      <XCircle className="h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />
-                    )}
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {canClickToContinue && (
+                        <span className="hidden rounded-full bg-current/10 px-2 py-0.5 text-[10px] font-extrabold tracking-tight sm:inline-flex items-center gap-0.5">
+                          {t(uiLang, 'Tap to continue', 'Devam etmek için dokun')}
+                          <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                        </span>
+                      )}
+                      {isRevealed && opt.isCorrect && (
+                        <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                      )}
+                      {isRevealed && isSelected && !opt.isCorrect && (
+                        <XCircle className="h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+                      )}
+                    </div>
                   </button>
                 );
               })}

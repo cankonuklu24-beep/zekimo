@@ -13,9 +13,13 @@ import { APP_SCHEME, isNativeApp, NATIVE_AUTH_REDIRECT } from './native';
 // Zekimo's Supabase project. The publishable key is meant to be public: the
 // database rules (Row Level Security in supabase/schema.sql) keep data safe.
 // Set VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY to point at another project.
-const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || 'https://ggwpnhhjnwxugxlbqgbg.supabase.co';
+const RAW_SUPABASE_URL =
+  ((import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? '').trim() ||
+  'https://ggwpnhhjnwxugxlbqgbg.supabase.co';
+const SUPABASE_URL = RAW_SUPABASE_URL.replace(/\/+$/, '');
 const SUPABASE_ANON_KEY =
-  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || 'sb_publishable_pzeacb5xNHU0OSkBSFBVcw_Mraj0Wxg';
+  ((import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ?? '').trim() ||
+  'sb_publishable_pzeacb5xNHU0OSkBSFBVcw_Mraj0Wxg';
 
 export const cloud: SupabaseClient | null =
   SUPABASE_URL && SUPABASE_ANON_KEY
@@ -27,12 +31,117 @@ export const cloud: SupabaseClient | null =
 
 export const cloudEnabled = cloud !== null;
 
+export type AuthErrorCode = 'CONFIG_MISSING' | 'UNREACHABLE' | 'PROVIDER_DISABLED';
+
+export class AuthConnectionError extends Error {
+  readonly code: AuthErrorCode;
+  readonly host: string;
+
+  constructor(code: AuthErrorCode, host: string, message: string) {
+    super(message);
+    this.name = 'AuthConnectionError';
+    this.code = code;
+    this.host = host;
+  }
+}
+
+export function getAuthHost(): string {
+  try {
+    return new URL(SUPABASE_URL).hostname;
+  } catch {
+    return SUPABASE_URL || 'supabase';
+  }
+}
+
+export function formatAuthError(err: unknown, uiLang: 'en' | 'tr'): string {
+  if (err instanceof AuthConnectionError) {
+    if (err.code === 'UNREACHABLE') {
+      return uiLang === 'tr'
+        ? `Kimlik doğrulama sunucusuna (${err.host}) ulaşılamıyor. Supabase projesi duraklatılmış veya bu önizleme ortamı için VITE_SUPABASE_URL tanımlanmamış olabilir. Çevrimdışı öğrenmeye devam edebilirsin.`
+        : `Cannot reach the authentication server (${err.host}). The Supabase project may be paused or VITE_SUPABASE_URL may not be configured for this preview environment. You can keep learning offline.`;
+    }
+    if (err.code === 'PROVIDER_DISABLED') {
+      return uiLang === 'tr'
+        ? `Google ile giriş şu anda kimlik doğrulama sunucusunda (${err.host}) etkin değil.`
+        : `Google sign-in is not enabled on the authentication server (${err.host}) yet.`;
+    }
+    return uiLang === 'tr'
+      ? 'Çevrimiçi hesap özellikleri henüz yapılandırılmamış.'
+      : 'Online account features are not configured yet.';
+  }
+  if (err instanceof Error && err.message) return err.message;
+  return uiLang === 'tr' ? 'Giriş başlatılamadı.' : 'Could not start sign-in.';
+}
+
+interface AuthHealthSnapshot {
+  ok: boolean;
+  checkedAt: number;
+  external: Record<string, boolean>;
+}
+
+const AUTH_HEALTH_TTL_MS = 60_000;
+let authHealthCache: AuthHealthSnapshot | null = null;
+let authHealthInflight: Promise<AuthHealthSnapshot> | null = null;
+
+async function fetchAuthHealth(timeoutMs = 4500): Promise<AuthHealthSnapshot> {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    return { ok: false, checkedAt: Date.now(), external: {} };
+  }
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? globalThis.setTimeout(() => controller.abort(), timeoutMs) : undefined;
+  try {
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
+      headers: { apikey: SUPABASE_ANON_KEY },
+      signal: controller?.signal,
+    });
+    if (!res.ok) {
+      return { ok: false, checkedAt: Date.now(), external: {} };
+    }
+    const json = (await res.json()) as { external?: Record<string, boolean> };
+    return {
+      ok: true,
+      checkedAt: Date.now(),
+      external: json?.external ?? {},
+    };
+  } catch {
+    return { ok: false, checkedAt: Date.now(), external: {} };
+  } finally {
+    if (timer !== undefined) globalThis.clearTimeout(timer);
+  }
+}
+
+/**
+ * Checks whether the configured Supabase Auth endpoint is actually reachable
+ * before launching an OAuth popup/redirect, preventing dead-host browser errors.
+ */
+export async function checkAuthHealth(force = false): Promise<AuthHealthSnapshot> {
+  if (!force && authHealthCache && Date.now() - authHealthCache.checkedAt < AUTH_HEALTH_TTL_MS) {
+    return authHealthCache;
+  }
+  if (!authHealthInflight) {
+    authHealthInflight = fetchAuthHealth().then((snap) => {
+      authHealthCache = snap;
+      authHealthInflight = null;
+      return snap;
+    });
+  }
+  return authHealthInflight;
+}
+
+// Warm the reachability snapshot silently on web load so healthy OAuth popups open
+// synchronously inside the user's click gesture without triggering popup blockers.
+if (cloud && typeof window !== 'undefined') {
+  void checkAuthHealth();
+}
+
 /** Buckets in Supabase Storage for deck covers and card pictures. */
 const COVER_BUCKET = 'deck-covers';
 const CARD_IMAGE_BUCKET = 'card-images';
 
 function requireCloud(): SupabaseClient {
-  if (!cloud) throw new Error('Online features are not set up yet.');
+  if (!cloud) {
+    throw new AuthConnectionError('CONFIG_MISSING', getAuthHost(), 'Online features are not set up yet.');
+  }
   return cloud;
 }
 
@@ -40,13 +149,24 @@ function requireCloud(): SupabaseClient {
 // Accounts
 // ---------------------------------------------------------------------------
 
-/** Where a sign-in comes back to: this page on the web, a link only the app answers on phones. */
+/** Where a sign-in comes back to: this page on the web (preview or production), or app scheme on phones. */
 function authRedirect(): string {
-  return isNativeApp ? NATIVE_AUTH_REDIRECT : window.location.origin + import.meta.env.BASE_URL;
+  if (isNativeApp) return NATIVE_AUTH_REDIRECT;
+  const base = import.meta.env.BASE_URL || '/';
+  const normalizedBase = base.startsWith('/') ? base : `/${base}`;
+  return new URL(normalizedBase, window.location.origin).toString();
 }
 
 /** Sends a one-time sign-in link. Works as sign-up too: new emails get an account. */
 export async function signInWithEmail(email: string): Promise<void> {
+  const health = await checkAuthHealth();
+  if (!health.ok) {
+    throw new AuthConnectionError(
+      'UNREACHABLE',
+      getAuthHost(),
+      `Authentication server ${getAuthHost()} is unreachable.`,
+    );
+  }
   const { error } = await requireCloud().auth.signInWithOtp({
     email,
     options: { emailRedirectTo: authRedirect() },
@@ -59,10 +179,34 @@ export type SignInProvider = 'google' | 'apple';
 const OAUTH_POPUP_NAME = 'zekimo_oauth_popup';
 
 export async function signInWithProvider(provider: SignInProvider): Promise<void> {
+  const client = requireCloud();
+
+  // Verify the Supabase Auth endpoint is reachable before opening a browser popup/redirect
+  // so users never land on a dead-host browser error page in preview or offline environments.
+  const health =
+    authHealthCache && authHealthCache.ok && Date.now() - authHealthCache.checkedAt < AUTH_HEALTH_TTL_MS
+      ? authHealthCache
+      : await checkAuthHealth(true);
+
+  if (!health.ok) {
+    throw new AuthConnectionError(
+      'UNREACHABLE',
+      getAuthHost(),
+      `Authentication server ${getAuthHost()} is unreachable.`,
+    );
+  }
+  if (health.external[provider] === false) {
+    throw new AuthConnectionError(
+      'PROVIDER_DISABLED',
+      getAuthHost(),
+      `${provider} sign-in is disabled on ${getAuthHost()}.`,
+    );
+  }
+
   if (!isNativeApp) {
     // Prefer a centered OAuth popup so Zekimo stays open behind Google's consent screen;
     // gracefully fall back to a standard same-tab redirect if popups are blocked.
-    const { data, error } = await requireCloud().auth.signInWithOAuth({
+    const { data, error } = await client.auth.signInWithOAuth({
       provider,
       options: { redirectTo: authRedirect(), skipBrowserRedirect: true },
     });
@@ -85,7 +229,7 @@ export async function signInWithProvider(provider: SignInProvider): Promise<void
   }
   // Inside the phone app: Google and Apple refuse to sign in inside an app's own web view,
   // so open the phone's browser and wait for it to hand the result back (see below).
-  const { data, error } = await requireCloud().auth.signInWithOAuth({
+  const { data, error } = await client.auth.signInWithOAuth({
     provider,
     options: { redirectTo: authRedirect(), skipBrowserRedirect: true },
   });

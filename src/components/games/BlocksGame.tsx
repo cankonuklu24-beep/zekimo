@@ -544,10 +544,10 @@ export function BlocksGame({ uiLang, deckId, cards }: { uiLang: UiLanguage; deck
                   <button
                     type="button"
                     onClick={closeQuizSummary}
-                    className="va-btn-primary mt-4 inline-flex items-center gap-2 px-8 py-3 text-sm font-black uppercase cursor-pointer"
+                    className="va-btn-primary mt-4 inline-flex items-center gap-2 px-7 py-3 text-sm font-black cursor-pointer"
                   >
                     <Check className="h-4 w-4" aria-hidden="true" />
-                    {t(uiLang, 'Go', 'Devam')}
+                    {t(uiLang, 'Tap to continue', 'Devam etmek için dokun')}
                   </button>
                 </>
               ) : null}

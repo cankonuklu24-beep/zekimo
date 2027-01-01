@@ -11,10 +11,17 @@ export interface Prefs {
   navIcons: 'theme' | 'colour';
   /** Short sounds for right and wrong answers. */
   sounds: boolean;
+  /** Hide headings and editing/library controls on the dashboard for a distraction-free workspace. */
+  immersiveMode: boolean;
 }
 
 const KEY = 'osmo_prefs_v1';
-const DEFAULTS: Prefs = { courseArt: 'posters', navIcons: 'theme', sounds: true };
+const DEFAULTS: Prefs = {
+  courseArt: 'posters',
+  navIcons: 'theme',
+  sounds: true,
+  immersiveMode: false,
+};
 
 function read(): Prefs {
   try {
@@ -27,6 +34,7 @@ function read(): Prefs {
         : DEFAULTS.courseArt,
       navIcons: parsed.navIcons === 'colour' ? 'colour' : 'theme',
       sounds: parsed.sounds !== false,
+      immersiveMode: parsed.immersiveMode === true,
     };
   } catch {
     return DEFAULTS;

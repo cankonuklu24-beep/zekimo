@@ -394,5 +394,13 @@
  "Your decks": "Tes paquets",
  "Your Friends": "Tes amis",
  "Your last 7 days": "Tes 7 derniers jours",
- "You’ll see this again soon": "Tu la reverras bientôt"
+ "You’ll see this again soon": "Tu la reverras bientôt",
+ "Are you sure you want to delete this course?": "Es-tu sûr de vouloir supprimer ce cours ?",
+ "Delete course": "Supprimer le cours",
+ "Deleting…": "Suppression…",
+ "Hide dashboard headings, library/add buttons, and widget controls for a cleaner workspace.": "Masque les titres du tableau de bord, les boutons Bibliothèque/Ajouter et les contrôles des widgets.",
+ "Immersive Mode": "Mode immersif",
+ "Off": "Désactivé",
+ "On": "Activé",
+ "Tap to continue": "Appuie pour continuer"
 }

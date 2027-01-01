@@ -43,13 +43,12 @@ import type { CustomCardInput } from './components/DecksView';
 import { COURSES, COURSE_GLYPH_FONT, courseIdForDirection, HomeView, type CourseId } from './components/HomeView';
 import { ThemeBackdrop } from './components/ThemeBackdrop';
 import { OsmoWordmark } from './components/OsmoLogo';
-import { Splash } from './components/Splash';
 import { pin, pinKey } from './lib/pins';
 import { DonateModal } from './components/DonateModal';
 import { isNativeApp } from './lib/native';
 import type { GameKind } from './components/GamesView';
 import { AddMenu } from './components/AddMenu';
-import { AnimatePresence } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Onboarding,
   OnboardingPromptCard,
@@ -93,6 +92,7 @@ import {
 import type { StoreSection } from './components/ThemeStoreView';
 import {
   cloudEnabled,
+  formatAuthError,
   getSession,
   onSessionChange,
   pullWorkspace,
@@ -177,7 +177,7 @@ function useStableList<T>(list: T[]): T[] {
 }
 
 export default function App() {
-  const { settings: themeSettings, colorMode, setColorMode, setVisualTheme } = useThemeCustomization();
+  const { settings: themeSettings, colorMode, effectiveAnimations, setColorMode, setVisualTheme } = useThemeCustomization();
   const [workspace, setWorkspace] = useState<LocalWorkspaceState>(() => loadLocalWorkspace());
   const [activeTab, setActiveTab] = useState<AppTab>(() => readTabFromHash());
   const [levelFilter, setLevelFilter] = useState<CefrLevel | 'ALL'>('ALL');
@@ -1022,11 +1022,7 @@ export default function App() {
     try {
       await signInWithGoogle();
     } catch (err) {
-      setBannerInfo(
-        err instanceof Error
-          ? err.message
-          : t(uiLang, 'Could not start Google sign-in.', 'Google ile giriş başlatılamadı.'),
-      );
+      setBannerInfo(formatAuthError(err, uiLang));
     } finally {
       setGoogleAuthBusy(false);
     }
@@ -1149,7 +1145,6 @@ export default function App() {
   return (
     <div className="relative min-h-screen text-slate-900 dark:text-slate-100">
       <ThemeBackdrop />
-      <Splash />
 
       <div className="flex min-h-screen">
         {/* Sidebar (tablet: icons only, desktop: icons + labels) */}
@@ -1355,19 +1350,34 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {bannerInfo && (
-          <div className="va-card mb-6 flex items-center justify-between px-4 py-3 text-sm">
-            <span>{bannerInfo}</span>
-            <button
-              type="button"
-              onClick={() => setBannerInfo(null)}
-              className="text-xs font-semibold underline cursor-pointer"
+        <AnimatePresence>
+          {bannerInfo && (
+            <motion.div
+              key="app-banner-info"
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              className="va-card mb-5 flex items-center justify-between gap-3 px-4 py-3 text-sm"
             >
-              {t(uiLang, 'Dismiss', 'Kapat')}
-            </button>
-          </div>
-        )}
+              <span>{bannerInfo}</span>
+              <button
+                type="button"
+                onClick={() => setBannerInfo(null)}
+                className="shrink-0 text-xs font-semibold underline cursor-pointer"
+              >
+                {t(uiLang, 'Dismiss', 'Kapat')}
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
+        <motion.div
+          key={activeTab}
+          initial={effectiveAnimations ? { opacity: 0, y: 6 } : false}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: effectiveAnimations ? 0.2 : 0, ease: [0.22, 1, 0.36, 1] }}
+        >
         {activeTab === 'home' ? (
           <HomeView
             profile={activeProfile}
@@ -1788,6 +1798,7 @@ export default function App() {
             }}
           />
         )}
+        </motion.div>
         </Suspense>
       </main>
         </div>

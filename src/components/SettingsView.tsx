@@ -533,6 +533,50 @@ export function SettingsView({
             </div>
           </div>
         ))}
+
+        {/* Immersive Mode */}
+        <div className="flex flex-col gap-2 border-t border-slate-200/60 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-700/60">
+          <div>
+            <div className="text-sm font-bold">
+              {t(uiLang, 'Immersive Mode', 'Odak Modu')}
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              {t(
+                uiLang,
+                'Hide dashboard headings, library/add buttons, and widget controls for a cleaner workspace.',
+                'Daha sade bir çalışma alanı için panel başlıklarını, kütüphane/ekle düğmelerini ve widget kontrollerini gizler.',
+              )}
+            </div>
+          </div>
+          <div
+            className="va-inset inline-flex w-fit p-1"
+            role="radiogroup"
+            aria-label={t(uiLang, 'Immersive Mode', 'Odak Modu')}
+          >
+            {(
+              [
+                { value: false, label: t(uiLang, 'Off', 'Kapalı') },
+                { value: true, label: t(uiLang, 'On', 'Açık') },
+              ] as const
+            ).map((opt) => {
+              const active = prefs.immersiveMode === opt.value;
+              return (
+                <button
+                  key={String(opt.value)}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setPref('immersiveMode', opt.value)}
+                  className={`px-3 py-1.5 text-xs font-bold va-radius-xs cursor-pointer ${
+                    active ? 'va-accent-bg' : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </section>
 
       {/* SECTION 2: TYPOGRAPHY & THEME PAIRING / MANUAL OVERRIDE */}
