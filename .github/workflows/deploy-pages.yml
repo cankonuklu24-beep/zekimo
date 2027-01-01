@@ -1,5 +1,8 @@
-# Builds the site on every push and publishes it to GitHub Pages
-# at https://<user>.github.io/<repo>/ (the newest push wins).
+# Builds the site on every push and publishes it to GitHub Pages (the newest push wins).
+#
+# Address: https://zekimo.com (its DNS points at GitHub Pages). Copies of this repository
+# (forks) publish to https://<user>.github.io/<repo>/ instead, unless they set their own
+# SITE_DOMAIN repository variable.
 name: Deploy site
 
 on:
@@ -13,6 +16,9 @@ permissions:
 concurrency:
   group: pages
   cancel-in-progress: true
+
+env:
+  SITE_DOMAIN: ${{ vars.SITE_DOMAIN || (github.repository == 'mergen-13/Osmo-Flashcards' && 'zekimo.com') || '' }}
 
 jobs:
   deploy:
@@ -28,7 +34,7 @@ jobs:
 
       - run: npm run build
         env:
-          VITE_BASE: /${{ github.event.repository.name }}/
+          VITE_BASE: ${{ env.SITE_DOMAIN && '/' || format('/{0}/', github.event.repository.name) }}
           VITE_DONATE_URL: ${{ vars.VITE_DONATE_URL }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
@@ -39,6 +45,7 @@ jobs:
         run: |
           cd dist
           touch .nojekyll
+          if [ -n "$SITE_DOMAIN" ]; then echo "$SITE_DOMAIN" > CNAME; fi
           cp index.html 404.html
           git init -q -b gh-pages
           git config user.name "github-actions[bot]"

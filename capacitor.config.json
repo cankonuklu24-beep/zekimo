@@ -1,0 +1,8 @@
+{
+  "appId": "com.zekimo.app",
+  "appName": "Zekimo",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  }
+}

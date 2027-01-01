@@ -1,3 +1,5 @@
+import { playSfx } from '../lib/sfx';
+import { isNativeApp } from '../lib/native';
 import { useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -589,7 +591,7 @@ export function SettingsView({
             <span className="text-sm font-semibold text-slate-500">{planLabel}</span>
           </div>
         )}
-        {!pwa.installed && (
+        {!pwa.installed && !isNativeApp && (
           <div className="px-5 py-4">
             <button
               type="button"
@@ -601,7 +603,7 @@ export function SettingsView({
             >
               <span className="flex items-center gap-3 font-bold text-slate-900 dark:text-slate-100">
                 <InstallIcon className="h-5 w-5 shrink-0 va-accent-text" aria-hidden="true" />
-                {t(uiLang, 'Put Osmo on your phone', 'Osmo’yu telefonuna ekle')}
+                {t(uiLang, 'Put Zekimo on your phone', 'Zekimo’yu telefonuna ekle')}
               </span>
               <span className="text-xl font-black text-slate-400" aria-hidden="true">›</span>
             </button>
@@ -610,8 +612,8 @@ export function SettingsView({
                 {pwa.ios
                   ? t(
                       uiLang,
-                      'In Safari, tap the Share button, then “Add to Home Screen”. Osmo opens like an app and works offline.',
-                      'Safari’de Paylaş düğmesine, sonra “Ana Ekrana Ekle”ye dokun. Osmo uygulama gibi açılır ve çevrimdışı çalışır.',
+                      'In Safari, tap the Share button, then “Add to Home Screen”. Zekimo opens like an app and works offline.',
+                      'Safari’de Paylaş düğmesine, sonra “Ana Ekrana Ekle”ye dokun. Zekimo uygulama gibi açılır ve çevrimdışı çalışır.',
                     )
                   : t(
                       uiLang,
@@ -1123,8 +1125,8 @@ export function SettingsView({
                   : settings.visualTheme === 'osmo'
                       ? t(
                           uiLang,
-                          'Osmo uses solid chunky surfaces with thick outlines — no glass blur or glow.',
-                          'Osmo teması kalın çizgili, düz ve tombul yüzeyler kullanır — cam bulanıklığı veya parıltı yok.',
+                          'Zekimo uses solid chunky surfaces with thick outlines — no glass blur or glow.',
+                          'Zekimo teması kalın çizgili, düz ve tombul yüzeyler kullanır — cam bulanıklığı veya parıltı yok.',
                         )
                       : t(
                           uiLang,
@@ -1172,6 +1174,42 @@ export function SettingsView({
                 <span
                   className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
                     settings.animationsEnabled ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+
+          <div className="border-t border-slate-200/60 pt-5 dark:border-slate-700/60">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <div className="text-sm font-bold">{t(uiLang, 'Sound effects', 'Ses efektleri')}</div>
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                  {t(
+                    uiLang,
+                    'A short sound for right and wrong answers and when you finish.',
+                    'Doğru ve yanlış cevaplarda ve bitirdiğinde kısa bir ses.',
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={prefs.sounds}
+                aria-label={t(uiLang, 'Toggle sound effects', 'Ses efektlerini aç/kapat')}
+                onClick={() => {
+                  setPref('sounds', !prefs.sounds);
+                  if (!prefs.sounds) window.setTimeout(() => playSfx('good'), 0);
+                }}
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                  prefs.sounds
+                    ? 'va-btn-primary border-transparent'
+                    : 'border-slate-300 bg-slate-200 dark:border-slate-600 dark:bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                    prefs.sounds ? 'translate-x-6' : 'translate-x-1'
                   }`}
                 />
               </button>

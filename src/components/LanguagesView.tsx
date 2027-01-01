@@ -1,3 +1,4 @@
+import { loc } from '../lib/locale';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRightLeft,
@@ -167,7 +168,7 @@ export function LanguagesView({
     () =>
       buildSpanishManifest(
         spanishEntries,
-        uploadedSourceName ?? 'Osmo Spanish A1–C2 Lexicon',
+        uploadedSourceName ?? 'Zekimo Spanish A1–C2 Lexicon',
       ),
     [spanishEntries, uploadedSourceName],
   );
@@ -701,7 +702,7 @@ export function LanguagesView({
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
                   {t(
                     uiLang,
-                    'Keep track of upcoming languages you want to add next (e.g. German, French, Italian, Japanese). When you upload a verified dataset later, Osmo keeps vocabulary separate from application code.',
+                    'Keep track of upcoming languages you want to add next (e.g. German, French, Italian, Japanese). When you upload a verified dataset later, Zekimo keeps vocabulary separate from application code.',
                     'Sonradan ekleyeceğiniz dilleri (ör. Almanca, Fransızca, İtalyanca, Japonca) burada planlayın. Yeni bir kelime listesi yüklediğinizde sözlük verisi uygulama kodundan ayrı tutulur.',
                   )}
                 </p>
@@ -1072,7 +1073,7 @@ export function LanguagesView({
                       </div>
 
                       <p className="mt-1 text-xs font-medium text-slate-700 dark:text-slate-300">
-                        {LEVEL_DESCRIPTIONS[stat.level][uiLang].split('·')[1]?.trim()}
+                        {loc(LEVEL_DESCRIPTIONS[stat.level][uiLang]).split('·')[1]?.trim()}
                       </p>
 
                       <div className="mt-3 text-xs text-slate-500 dark:text-slate-400 tabular-nums">

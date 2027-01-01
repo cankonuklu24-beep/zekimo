@@ -1,3 +1,4 @@
+import { baseLang, getLocale } from './lib/locale';
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Flame, Gamepad2, Heart, House, Layers, Moon, Plus, Settings, Sun, Trophy, Users } from 'lucide-react';
@@ -44,6 +45,7 @@ import { OsmoWordmark } from './components/OsmoLogo';
 import { Splash } from './components/Splash';
 import { pin, pinKey } from './lib/pins';
 import { DonateModal } from './components/DonateModal';
+import { isNativeApp } from './lib/native';
 import type { GameKind } from './components/GamesView';
 import { AddMenu } from './components/AddMenu';
 import { Onboarding, markOnboarded, needsOnboarding } from './components/Onboarding';
@@ -189,7 +191,8 @@ export default function App() {
   const syncReady = useRef(false);
 
   const activeProfile: UserProfile = workspace.profiles[workspace.activeUserId];
-  const uiLang: UiLanguage = activeProfile.ui_language;
+  // Menus follow the app language (see lib/locale.ts); 'en' also covers the word-list languages
+  const uiLang: UiLanguage = baseLang(getLocale());
   const theme: ThemeMode = colorMode;
 
   const navigateTab = useCallback((next: AppTab) => {
@@ -748,6 +751,8 @@ export default function App() {
       publish_status: 'private',
     };
     setWorkspace((prev) => ({ ...prev, entries: [...prev.entries, ...entries], decks: [deck, ...prev.decks] }));
+    // a deck you add shows up on Home straight away (it can be unpinned there)
+    pin(pinKey('deck', localId));
     if (cd.owner_id !== 'featured') void countDeckAdd(cd.id);
   };
 
@@ -926,7 +931,7 @@ export default function App() {
               e.preventDefault();
               navigateTab('home');
             }}
-            aria-label="Osmo"
+            aria-label="Zekimo"
             className="mb-6 hidden px-3 text-[2rem] leading-none lg:block"
           >
             <OsmoWordmark />
@@ -956,15 +961,18 @@ export default function App() {
           </nav>
 
           <div className="mt-auto flex flex-col gap-2">
+            {/* The store apps may not link to outside payment pages, so this is web-only */}
+            {!isNativeApp && (
             <button
               type="button"
               onClick={() => setDonateOpen(true)}
-              title={t(uiLang, 'Support Osmo', 'Osmo’yu destekle')}
+              title={t(uiLang, 'Support Zekimo', 'Zekimo’yu destekle')}
               className="va-btn-secondary inline-flex items-center justify-center gap-2 px-3 py-2.5 text-sm cursor-pointer"
             >
               <Heart className="h-4 w-4 text-rose-500" fill="currentColor" aria-hidden="true" />
-              <span className="hidden lg:inline">{t(uiLang, 'Support Osmo', 'Destekle')}</span>
+              <span className="hidden lg:inline">{t(uiLang, 'Support Zekimo', 'Destekle')}</span>
             </button>
+            )}
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -1013,7 +1021,7 @@ export default function App() {
                 e.preventDefault();
                 navigateTab('home');
               }}
-              aria-label="Osmo"
+              aria-label="Zekimo"
               className="text-2xl leading-none"
             >
               <OsmoWordmark />
@@ -1030,14 +1038,16 @@ export default function App() {
                 <Flame className="h-5 w-5" aria-hidden="true" fill={todayGoalDone ? 'currentColor' : 'none'} />
                 {currentStreak}
               </button>
+              {!isNativeApp && (
               <button
                 type="button"
                 onClick={() => setDonateOpen(true)}
-                aria-label={t(uiLang, 'Support Osmo', 'Osmo’yu destekle')}
+                aria-label={t(uiLang, 'Support Zekimo', 'Zekimo’yu destekle')}
                 className="inline-flex h-9 w-9 items-center justify-center text-rose-500 cursor-pointer"
               >
                 <Heart className="h-5 w-5" fill="currentColor" aria-hidden="true" />
               </button>
+              )}
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}

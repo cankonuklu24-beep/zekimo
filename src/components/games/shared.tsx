@@ -1,10 +1,12 @@
-import { useCallback, useRef, useState } from 'react';
+import { loc } from '../../lib/locale';
+import { playSfx } from '../../lib/sfx';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link2, PartyPopper, Play, Puzzle, RotateCcw, Shield, Trophy, Zap } from 'lucide-react';
 import type { StudyCard, UiLanguage } from '../../types/vocab';
 import { t } from '../../lib/i18n';
 
 /**
- * Pieces every Osmo game shares: names/colours, best scores, the start and end screens,
+ * Pieces every Zekimo game shares: names/colours, best scores, the start and end screens,
  * and the little "+10" text that floats up when you score.
  */
 export type GameKind = 'match' | 'meteor' | 'rush' | 'blocks' | 'pop';
@@ -96,7 +98,7 @@ export function StartScreen({
       >
         <Icon className="h-10 w-10" strokeWidth={2.4} aria-hidden="true" />
       </span>
-      <h2 className="mt-4 text-3xl font-black text-slate-900 dark:text-slate-100">{meta.name[uiLang]}</h2>
+      <h2 className="mt-4 text-3xl font-black text-slate-900 dark:text-slate-100">{loc(meta.name[uiLang])}</h2>
       <p className="mx-auto mt-2 max-w-xs text-sm font-semibold text-slate-500">{rule}</p>
       {best !== null && (
         <p className="mt-3 inline-flex items-center gap-1.5 text-sm font-extrabold text-amber-500">
@@ -135,6 +137,9 @@ export function EndScreen({
   missed: StudyCard[];
   onAgain: () => void;
 }) {
+  useEffect(() => {
+    playSfx('done');
+  }, []);
   return (
     <div className="va-card p-8 text-center">
       <Trophy className={`mx-auto h-14 w-14 ${isBest ? 'osmo-pop text-amber-400' : 'text-slate-300'}`} aria-hidden="true" />
@@ -196,6 +201,7 @@ export function useFloaters() {
   const next = useRef(1);
   const add = useCallback((text: string, x: number, y: number, good: boolean) => {
     const id = next.current++;
+    playSfx(good ? 'good' : 'bad');
     setItems((prev) => [...prev, { id, text, x, y, good }]);
     window.setTimeout(() => setItems((prev) => prev.filter((f) => f.id !== id)), 800);
   }, []);

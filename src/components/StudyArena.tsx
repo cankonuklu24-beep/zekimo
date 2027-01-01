@@ -1,3 +1,5 @@
+import { loc } from '../lib/locale';
+import { playSfx } from '../lib/sfx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useImage } from '../lib/imageStore';
@@ -306,7 +308,8 @@ export function StudyArena({
   const siblingAnswers = useMemo(() => {
     if (!currentCard) return [];
     return allCardsForDirection
-      .filter((c) => c.promptWord === currentCard.promptWord && c.senseId !== currentCard.senseId)
+      // picture cards often share one question ("Who is this?"); those are different cards, not other meanings
+      .filter((c) => !currentCard.imageRef && c.promptWord === currentCard.promptWord && c.senseId !== currentCard.senseId)
       .map((c) => c.correctTranslation);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentCard?.senseId, allCardsForDirection]);
@@ -391,6 +394,7 @@ export function StudyArena({
         setAnswerResult(res);
         setSessionXp((prev) => prev + res.xpAwarded);
         logAnswer(currentCard, res, 'choice', currentState);
+        playSfx(res.isCorrect ? 'good' : 'bad');
 
         if (!isCurrentRetry) {
           setUniqueAttempted((prev) => new Set(prev).add(currentCard.senseId));
@@ -466,6 +470,7 @@ export function StudyArena({
         setAnswerResult(res);
         setSessionXp((prev) => prev + res.xpAwarded);
         logAnswer(currentCard, res, 'typed', currentState);
+        playSfx(res.isCorrect ? 'good' : 'bad');
         typedInputRef.current?.blur();
         if (!isCurrentRetry) {
           setUniqueAttempted((prev) => new Set(prev).add(currentCard.senseId));
@@ -535,6 +540,7 @@ export function StudyArena({
 
     if (nextQueue.length === 0) {
       setSessionFinished(true);
+      playSfx('done');
       onCompleteSession({
         totalUnique: Math.max(1, uniqueAttempted.size),
         firstAttemptCorrect,
@@ -809,7 +815,7 @@ export function StudyArena({
               options={hudDirections.map<HudDropdownOption<StudyDirection>>((dir) => ({
                 value: dir,
                 label: DIRECTION_LABELS[dir].short,
-                subtitle: DIRECTION_LABELS[dir][uiLang],
+                subtitle: loc(DIRECTION_LABELS[dir][uiLang]),
               }))}
               onSelect={(dir) => onChangeDirection(dir)}
               minMenuWidthClass="min-w-[196px]"
@@ -889,7 +895,7 @@ export function StudyArena({
                 {activeDeck.title}
               </span>
               <span className="mx-2" aria-hidden="true">·</span>
-              <span>{DIRECTION_LABELS[activeDeck.direction][uiLang]}</span>
+              <span>{loc(DIRECTION_LABELS[activeDeck.direction][uiLang])}</span>
               {activeChallengeId && (
                 <>
                   <span className="mx-2" aria-hidden="true">·</span>
@@ -1097,7 +1103,7 @@ export function StudyArena({
                 {currentState && !isCurrentRetry && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span>{STAGE_LABELS[masteryStage(currentState, cardTypable(currentCard))][uiLang]}</span>
+                    <span>{loc(STAGE_LABELS[masteryStage(currentState, cardTypable(currentCard))][uiLang])}</span>
                   </>
                 )}
               </div>

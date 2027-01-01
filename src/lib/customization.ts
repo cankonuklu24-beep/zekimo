@@ -105,10 +105,10 @@ export const ALLOWED_IMAGE_MIME_TYPES = new Set([
 export const VISUAL_THEMES: ThemeMeta[] = [
   {
     id: 'osmo',
-    nameEn: 'Osmo',
-    nameTr: 'Osmo',
-    taglineEn: 'Chunky · Playful · Default',
-    taglineTr: 'Tombul · Eğlenceli · Varsayılan',
+    nameEn: 'Zekimo',
+    nameTr: 'Zekimo',
+    taglineEn: 'Chunky · Playful · Solid',
+    taglineTr: 'Tombul · Eğlenceli · Düz',
     descriptionEn:
       'Thick outlines, buttons that press down, rounded bold type. Light mode is bright, dark mode is soft charcoal.',
     descriptionTr:
@@ -305,7 +305,7 @@ export const FONT_OPTIONS: FontMeta[] = [
 ];
 
 export const ACCENT_SWATCHES: AccentSwatch[] = [
-  { nameEn: 'Osmo Coral', nameTr: 'Osmo Mercanı', hex: '#F2552C' },
+  { nameEn: 'Zekimo Coral', nameTr: 'Zekimo Mercanı', hex: '#F2552C' },
   { nameEn: 'Grape', nameTr: 'Üzüm', hex: '#8E5CF7' },
   { nameEn: 'Lime', nameTr: 'Misket', hex: '#4CB71A' },
   { nameEn: 'Emerald', nameTr: 'Zümrüt', hex: '#059669' },
@@ -397,9 +397,13 @@ export function detectSystemReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+/** The look a new visitor gets. */
+export const DEFAULT_THEME_ID: VisualThemeId = 'liquid-glass';
+/** Earlier defaults; people still on one of them are moved to the new default once (see ThemeContext). */
+export const PREVIOUS_DEFAULT_THEME_IDS: VisualThemeId[] = ['frutiger-aero', 'risograph'];
+
 export function getDefaultCustomization(): CustomizationSettings {
-  // Default look: Frutiger Aero in light mode (see ThemeContext)
-  const defaultTheme = VISUAL_THEMES.find((theme) => theme.id === 'frutiger-aero') ?? VISUAL_THEMES[0];
+  const defaultTheme = VISUAL_THEMES.find((theme) => theme.id === DEFAULT_THEME_ID) ?? VISUAL_THEMES[0];
   return {
     visualTheme: defaultTheme.id,
     fontFamily: defaultTheme.defaultFont,

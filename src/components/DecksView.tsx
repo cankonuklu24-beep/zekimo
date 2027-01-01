@@ -1,5 +1,7 @@
+import { loc } from '../lib/locale';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Search,
   Check,
   Copy,
   Download,
@@ -43,6 +45,9 @@ import { GAME_META, type GameKind } from './games/shared';
 import { cloudEnabled, fetchCommunityDecks, reportDeck, type CommunityDeck } from '../lib/cloud';
 import type { CustomCardInput } from '../lib/customCards';
 import { COURSES } from './HomeView';
+import { FeaturedLibrary } from './FeaturedLibrary';
+
+const foldText = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 import { COURSE_ICON, iconUrl, pinKey, togglePin, usePins } from '../lib/pins';
 import { AiDeckMaker } from './AiDeckMaker';
 import { ImportPanel } from './ImportPanel';
@@ -247,11 +252,24 @@ export function DecksView({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [builderRequest]);
 
+  // Search across everything on this page: your decks, the built-in decks, courses and the Library
+  const [deckQuery, setDeckQuery] = useState('');
+  const q = foldText(deckQuery.trim());
   const filteredDecks = useMemo(() => {
-    if (filterLang === 'all') return decks;
-    if (filterLang === 'mine') return decks.filter((d) => !d.is_official);
-    return decks.filter((d) => deckGroupOf(d) === filterLang);
-  }, [decks, filterLang]);
+    const byLang =
+      filterLang === 'all'
+        ? decks
+        : filterLang === 'mine'
+          ? decks.filter((d) => !d.is_official)
+          : decks.filter((d) => deckGroupOf(d) === filterLang);
+    return q ? byLang.filter((d) => foldText(`${d.title} ${d.description ?? ''}`).includes(q)) : byLang;
+  }, [decks, filterLang, q]);
+  const shownCourses = COURSES.filter(
+    (c) =>
+      filterLang !== 'mine' &&
+      (filterLang === 'all' || c.id === filterLang || (filterLang === 'kanji' && c.id === 'radicals')) &&
+      (!q || foldText(`${c.title.en} ${c.title.tr}`).includes(q)),
+  );
 
   // Only show the language buttons that have something in them
   const groupsPresent = useMemo(() => {
@@ -440,7 +458,7 @@ export function DecksView({
                   >
                     {DIRECTIONS.map((d) => (
                       <option key={d} value={d}>
-                        {DIRECTION_LABELS[d][uiLang]}
+                        {loc(DIRECTION_LABELS[d][uiLang])}
                       </option>
                     ))}
                   </select>
@@ -512,7 +530,7 @@ export function DecksView({
                   >
                     <Icon className={`h-3.5 w-3.5 ${tab === 'ai' ? 'text-[#E8A400]' : ''}`} aria-hidden="true" />
                     {tab === 'pick'
-                      ? t(uiLang, 'Pick from Osmo', 'Osmo’dan seç')
+                      ? t(uiLang, 'Pick from Zekimo', 'Zekimo’dan seç')
                       : tab === 'write'
                         ? t(uiLang, 'Write my own', 'Kendim yazayım')
                         : tab === 'ai'
@@ -579,7 +597,7 @@ export function DecksView({
                     onCards={(result) => {
                       setRows((prev) => [
                         ...prev.filter((r) => r.front.trim() || r.back.trim() || r.image),
-                        ...result.cards.map((c) => ({ ...emptyRow(), front: c.front, back: c.back, choices: c.choices ?? [] })),
+                        ...result.cards.map((c) => ({ ...emptyRow(), front: c.front, back: c.back, choices: c.choices ?? [], image: c.image ?? null })),
                       ]);
                       if (!title.trim()) setTitle(result.title.slice(0, 80));
                       setImportedFrom('ai');
@@ -747,6 +765,19 @@ export function DecksView({
         </form>
       )}
 
+      {/* Search every deck */}
+      <label className="va-card flex items-center gap-2 px-3 py-2">
+        <Search className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+        <input
+          type="search"
+          value={deckQuery}
+          onChange={(e) => setDeckQuery(e.target.value)}
+          placeholder={t(uiLang, 'Search decks: hiragana, anatomy, B1…', 'Deste ara: hiragana, anatomi, B1…')}
+          aria-label={t(uiLang, 'Search decks', 'Destelerde ara')}
+          className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
+        />
+      </label>
+
       {/* Language filter */}
       <div className="flex flex-wrap gap-1.5" role="group" aria-label={t(uiLang, 'Show decks for', 'Desteleri göster')}>
         {[{ id: 'all' as const, icon: null, label: { en: 'All', tr: 'Tümü' } }, ...groupsPresent].map((g) => (
@@ -762,21 +793,21 @@ export function DecksView({
             }`}
           >
             {g.icon && <img src={iconUrl(g.icon)} alt="" className="h-4 w-4" />}
-            {g.label[uiLang]}
+            {loc(g.label[uiLang])}
           </button>
         ))}
       </div>
 
-      {/* Courses that come with Osmo: pin any of them to Home */}
-      {(filterLang === 'all' || COURSES.some((c) => c.id === filterLang)) && filterLang !== 'mine' && (
+      {/* Courses that come with Zekimo: pin any of them to Home */}
+      {shownCourses.length > 0 && (
         <DeckSection title={t(uiLang, 'Courses', 'Kurslar')}>
-          {COURSES.filter((c) => filterLang === 'all' || c.id === filterLang || (filterLang === 'kanji' && c.id === 'radicals')).map((c) => {
+          {shownCourses.map((c) => {
             const key = pinKey('course', c.id);
             const pinned = pins.includes(key);
             return (
               <article key={c.id} className="va-card flex items-center gap-3 p-4">
                 <img src={iconUrl(COURSE_ICON[c.id])} alt="" className="h-10 w-10 shrink-0" />
-                <span className="min-w-0 flex-1 truncate text-base font-extrabold text-slate-900 dark:text-slate-100">{c.title[uiLang]}</span>
+                <span className="min-w-0 flex-1 truncate text-base font-extrabold text-slate-900 dark:text-slate-100">{loc(c.title[uiLang])}</span>
                 <PinButton uiLang={uiLang} pinned={pinned} onClick={() => togglePin(key)} />
                 <button
                   type="button"
@@ -841,6 +872,19 @@ export function DecksView({
         </Suspense>
       )}
 
+      {q && filterLang === 'all' && (
+        <FeaturedLibrary uiLang={uiLang} decks={decks} onImportCommunityDeck={onImportCommunityDeck} onStartDeck={onStartDeck} query={deckQuery} />
+      )}
+      {q && shownCourses.length === 0 && filteredDecks.length === 0 && (
+        <p className="text-sm text-slate-500">
+          {t(
+            uiLang,
+            'Not what you were looking for? Decks made by other learners are in the Community tab.',
+            'Aradığın bu değil mi? Başkalarının yaptığı desteler Topluluk sekmesinde.',
+          )}
+        </p>
+      )}
+
       {filterLang !== 'mine' &&
         DECK_GROUPS.filter((g) => g.id !== 'mine').map((g) => {
           const list = curatedDecks.filter((d) => deckGroupOf(d) === g.id);
@@ -848,7 +892,7 @@ export function DecksView({
           return (
             <DeckSection
               key={g.id}
-              title={`${g.label[uiLang]} ${t(uiLang, 'decks', 'desteleri')}`}
+              title={`${loc(g.label[uiLang])} ${t(uiLang, 'decks', 'desteleri')}`}
               icon={g.icon ? iconUrl(g.icon) : undefined}
             >
               {list.map((deck) => renderDeck(deck))}
@@ -868,7 +912,7 @@ export function DecksView({
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
               {!deck.is_official && (
                 <>
-                  <span>{DIRECTION_LABELS[deck.direction][uiLang]}</span>
+                  <span>{loc(DIRECTION_LABELS[deck.direction][uiLang])}</span>
                   <span aria-hidden="true">·</span>
                 </>
               )}
@@ -988,7 +1032,7 @@ export function DecksView({
 
           {playDeckId === deck.id && (
             <div className="va-inset mt-3 grid grid-cols-2 gap-1 p-2">
-              {(Object.keys(GAME_META) as GameKind[]).map((id) => ({ id, icon: GAME_META[id].icon, label: GAME_META[id].name[uiLang], color: GAME_META[id].color, hint: GAME_HINTS[id][uiLang] }))
+              {(Object.keys(GAME_META) as GameKind[]).map((id) => ({ id, icon: GAME_META[id].icon, label: loc(GAME_META[id].name[uiLang]), color: GAME_META[id].color, hint: loc(GAME_HINTS[id][uiLang]) }))
 .map((g) => (
                 <button
                   key={g.id}
