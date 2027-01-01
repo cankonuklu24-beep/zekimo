@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SITE_DOMAIN: ${{ vars.SITE_DOMAIN || (github.repository == 'mergen-13/Osmo-Flashcards' && 'zekimo.com') || '' }}
+  SITE_DOMAIN: ${{ vars.SITE_DOMAIN || ((github.repository == 'mergen-13/Osmo-Flashcards' || github.repository == 'mergen-13/zekimo' || github.repository == 'mergen-13/Zekimo' || github.repository == 'mergen-13/Zekimo-Flashcards') && 'zekimo.com') || '' }}
 
 jobs:
   deploy:
