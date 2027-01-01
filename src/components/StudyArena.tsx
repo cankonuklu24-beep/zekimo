@@ -244,6 +244,8 @@ export function StudyArena({
 
   const cardStartRef = useRef<number>(Date.now());
   const sessionStartRef = useRef<number>(Date.now());
+  const evaluatedAtRef = useRef<number>(0);
+  const continuingRef = useRef<boolean>(false);
 
   useEffect(() => {
     setQueue(sessionQueueInitial);
@@ -390,6 +392,8 @@ export function StudyArena({
 
       try {
         const res = await onSubmitAnswer(currentCard, opt.senseId, responseMs, isCurrentRetry, { mode: 'choice' });
+        evaluatedAtRef.current = Date.now();
+        continuingRef.current = false;
         setSelectedOption(opt);
         setAnswerResult(res);
         setSessionXp((prev) => prev + res.xpAwarded);
@@ -512,7 +516,9 @@ export function StudyArena({
   }, [questionMode, selectedOption, needsIntro, currentCard?.senseId, queue.length]);
 
   const handleContinue = useCallback(() => {
-    if (!currentCard || !selectedOption || !answerResult) return;
+    if (!currentCard || !selectedOption || !answerResult || continuingRef.current) return;
+    continuingRef.current = true;
+    evaluatedAtRef.current = 0;
 
     const rest = queue.slice(1);
     let nextQueue = rest;
@@ -565,6 +571,32 @@ export function StudyArena({
     activeDeck?.id,
     activeChallengeId,
   ]);
+
+  useEffect(() => {
+    continuingRef.current = false;
+    evaluatedAtRef.current = 0;
+  }, [currentCard?.senseId, queue.length]);
+
+  const handleOptionClick = useCallback(
+    (opt: MultipleChoiceOption) => {
+      if (!currentCard || isSubmitting) return;
+      if (!selectedOption) {
+        void handleSelectOption(opt);
+        return;
+      }
+      // Second click on the same evaluated answer advances immediately to the next question
+      // (both correct and incorrect), with a brief guard against accidental double-clicks.
+      if (
+        selectedOption.senseId === opt.senseId &&
+        answerResult &&
+        !continuingRef.current &&
+        Date.now() - evaluatedAtRef.current >= 160
+      ) {
+        handleContinue();
+      }
+    },
+    [currentCard, isSubmitting, selectedOption, answerResult, handleSelectOption, handleContinue],
+  );
 
   // Keyboard shortcuts: 1-4 or A-D to answer, Enter/Space to continue, I to toggle info
   useEffect(() => {
@@ -1319,6 +1351,7 @@ export function StudyArena({
               {options.map((opt) => {
                 const isSelected = selectedOption?.senseId === opt.senseId;
                 const isRevealed = Boolean(selectedOption);
+                const canClickToContinue = Boolean(isSelected && isRevealed && answerResult);
 
                 let buttonStyle =
                   'va-subcard text-slate-900 hover:border-[var(--va-accent)] dark:text-slate-100';
@@ -1326,10 +1359,14 @@ export function StudyArena({
                 if (isRevealed) {
                   if (opt.isCorrect) {
                     buttonStyle =
-                      'border-emerald-600 bg-emerald-50 text-emerald-950 dark:border-emerald-500 dark:bg-emerald-950/50 dark:text-emerald-100';
+                      `border-emerald-600 bg-emerald-50 text-emerald-950 dark:border-emerald-500 dark:bg-emerald-950/50 dark:text-emerald-100 ${
+                        canClickToContinue ? 'ring-2 ring-emerald-500/35 hover:brightness-[0.98]' : ''
+                      }`;
                   } else if (isSelected && !opt.isCorrect) {
                     buttonStyle =
-                      'border-rose-600 bg-rose-50 text-rose-950 dark:border-rose-500 dark:bg-rose-950/50 dark:text-rose-100';
+                      `border-rose-600 bg-rose-50 text-rose-950 dark:border-rose-500 dark:bg-rose-950/50 dark:text-rose-100 ${
+                        canClickToContinue ? 'ring-2 ring-rose-500/35 hover:brightness-[0.98]' : ''
+                      }`;
                   } else {
                     buttonStyle =
                       'va-subcard opacity-60';
@@ -1340,8 +1377,9 @@ export function StudyArena({
                   <button
                     key={opt.senseId}
                     type="button"
-                    disabled={Boolean(selectedOption) || isSubmitting}
-                    onClick={() => void handleSelectOption(opt)}
+                    disabled={isSubmitting || (isRevealed && !isSelected)}
+                    onClick={() => handleOptionClick(opt)}
+                    title={canClickToContinue ? t(uiLang, 'Click again for next question', 'Sonraki soru için tekrar tıkla') : undefined}
                     className={`flex min-h-[72px] items-center justify-between gap-2 border-2 border-b-4 px-3 py-2.5 sm:min-h-[64px] sm:gap-3 sm:px-4 sm:py-3 text-left transition-all duration-100 active:translate-y-0.5 active:border-b-2 focus-visible:outline-2 focus-visible:outline-[var(--va-accent)] cursor-pointer disabled:cursor-default va-radius-sm ${buttonStyle}`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
