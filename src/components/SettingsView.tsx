@@ -41,7 +41,7 @@ import { useThemeCustomization } from '../context/ThemeContext';
 import { setImmersiveMode, setPref, usePrefs } from '../lib/prefs';
 import { isThemeUnlocked } from '../lib/themeStore';
 import { AVATAR_CATALOG, getWallpapersForTheme } from '../lib/cosmetics';
-import { getXpRequirementForAvatar, getXpRequirementForWallpaper } from '../lib/rewardRoad';
+import { getXpRequirementForWallpaper } from '../lib/rewardRoad';
 import {
   activateDeveloperAccess,
   translateProgressionError,
@@ -586,94 +586,136 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* Profile Static Avatar Selector */}
-      {onSelectAvatar && (
-        <section aria-labelledby="settings-avatar-heading" className="va-card p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 id="settings-avatar-heading" className="font-display text-xl font-bold">
-                {t(uiLang, 'Profile Avatar', 'Profil Avatarı')}
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                {t(
-                  uiLang,
-                  'Static theme-matched avatar portraits unlocked along the Reward Road.',
-                  'Ödül Yolu boyunca açılan tema uyumlu sabit profil avatarları.',
-                )}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {selectedAvatarId && (
-                <button
-                  type="button"
-                  onClick={() => onSelectAvatar(null)}
-                  className="va-btn-secondary px-3 py-1.5 text-xs font-bold cursor-pointer"
-                >
-                  {t(uiLang, 'Reset to initial', 'Baş harfe dön')}
-                </button>
-              )}
-              {onOpenThemeStore && (
-                <button
-                  type="button"
-                  onClick={onOpenThemeStore}
-                  className="va-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer"
-                >
-                  <Sparkles className="h-3.5 w-3.5 va-accent-text" aria-hidden="true" />
-                  {t(uiLang, 'Reward Road', 'Ödül Yolu')}
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5 md:grid-cols-6">
-            {AVATAR_CATALOG.map((av) => {
-              const unlocked = unlockedAvatarIds.includes(av.id);
-              const active = selectedAvatarId === av.id;
-              const req = getXpRequirementForAvatar(av.id);
-              return (
-                <button
-                  key={av.id}
-                  type="button"
-                  disabled={!unlocked}
-                  onClick={() => {
-                    onSelectAvatar(av.id);
-                    playSfx('good');
-                  }}
-                  title={
-                    unlocked
-                      ? (uiLang === 'tr' ? av.nameTr : av.nameEn)
-                      : t(uiLang, `Unlock at ${req} XP`, `${req} XP’de açılır`)
-                  }
-                  className={`va-subcard relative flex flex-col items-center gap-1.5 p-2 text-center transition-all ${
-                    active ? 'va-selected-ring' : ''
-                  } ${unlocked ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}
-                >
-                  <div className="relative">
-                    <img
-                      src={av.imageUrl}
-                      alt={uiLang === 'tr' ? av.nameTr : av.nameEn}
-                      className={`h-12 w-12 rounded-full object-cover ${!unlocked ? 'grayscale' : ''}`}
-                    />
-                    {active && (
-                      <span className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white">
-                        <Check className="h-2.5 w-2.5" strokeWidth={3.5} aria-hidden="true" />
-                      </span>
-                    )}
-                    {!unlocked && (
-                      <span className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-slate-900 text-white">
-                        <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-                      </span>
-                    )}
-                  </div>
-                  <span className="line-clamp-1 text-[10px] font-bold">
-                    {unlocked ? (uiLang === 'tr' ? av.nameTr : av.nameEn) : `${req} XP`}
+      {/* Profile Static Avatar Selector — Unlocked & Default Avatars Only */}
+      {onSelectAvatar && (() => {
+        const ownedAvatars = AVATAR_CATALOG.filter(
+          (av) => unlockedAvatarIds.includes(av.id) || (selectedAvatarId !== null && av.id === selectedAvatarId),
+        );
+        const remainingToUnlock = Math.max(0, AVATAR_CATALOG.length - ownedAvatars.length);
+        return (
+          <section aria-labelledby="settings-avatar-heading" className="va-card p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 id="settings-avatar-heading" className="font-display text-xl font-bold">
+                    {t(uiLang, 'Profile Avatar', 'Profil Avatarı')}
+                  </h2>
+                  <span className="va-inset px-2 py-0.5 text-[11px] font-bold opacity-75 tabular-nums">
+                    {ownedAvatars.length} / {AVATAR_CATALOG.length}
                   </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  {t(
+                    uiLang,
+                    'Choose from your unlocked profile avatars. New avatars unlock automatically as you earn XP.',
+                    'Kilidini açtığın profil avatarlarından birini seç. XP kazandıkça yeni avatarlar otomatik açılır.',
+                  )}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {selectedAvatarId && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectAvatar(null)}
+                    className="va-btn-secondary px-3 py-1.5 text-xs font-bold cursor-pointer"
+                  >
+                    {t(uiLang, 'Reset to initial', 'Baş harfe dön')}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {ownedAvatars.length > 0 ? (
+              <div
+                data-testid="settings-unlocked-avatar-grid"
+                className="grid grid-cols-3 gap-2.5 sm:grid-cols-5 md:grid-cols-6"
+              >
+                {ownedAvatars.map((av) => {
+                  const active = selectedAvatarId === av.id;
+                  const themeMeta = getThemeMeta(av.themeId);
+                  return (
+                    <button
+                      key={av.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        onSelectAvatar(av.id);
+                        playSfx('good');
+                      }}
+                      title={`${uiLang === 'tr' ? av.nameTr : av.nameEn} · ${uiLang === 'tr' ? themeMeta.nameTr : themeMeta.nameEn}`}
+                      className={`va-subcard relative flex flex-col items-center gap-1.5 p-2.5 text-center transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--va-accent)] ${
+                        active ? 'va-selected-ring' : ''
+                      }`}
+                    >
+                      <div className="relative">
+                        <img
+                          src={av.imageUrl}
+                          alt={uiLang === 'tr' ? av.nameTr : av.nameEn}
+                          loading="lazy"
+                          className="h-12 w-12 rounded-full object-cover shadow-xs"
+                        />
+                        {active && (
+                          <span className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white shadow-xs">
+                            <Check className="h-2.5 w-2.5" strokeWidth={3.5} aria-hidden="true" />
+                          </span>
+                        )}
+                      </div>
+                      <span className="line-clamp-1 text-[11px] font-bold">
+                        {uiLang === 'tr' ? av.nameTr : av.nameEn}
+                      </span>
+                      <span className="line-clamp-1 text-[9px] font-semibold opacity-60">
+                        {uiLang === 'tr' ? themeMeta.nameTr : themeMeta.nameEn}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="va-inset flex flex-col items-center gap-2.5 p-5 text-center">
+                <p className="text-xs font-semibold opacity-75">
+                  {t(
+                    uiLang,
+                    'No avatars unlocked yet. Earn XP to unlock themed avatars on the Reward Road.',
+                    'Henüz açılmış avatar yok. Ödül Yolunda tema uyumlu avatarlar açmak için XP kazan.',
+                  )}
+                </p>
+                {onOpenThemeStore && (
+                  <button
+                    type="button"
+                    onClick={onOpenThemeStore}
+                    className="va-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-extrabold cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t(uiLang, 'Explore Reward Road', 'Ödül Yolunu Keşfet')}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {remainingToUnlock > 0 && ownedAvatars.length > 0 && (
+              <div className="va-inset flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
+                <span className="font-semibold opacity-75">
+                  {t(
+                    uiLang,
+                    `${remainingToUnlock} more avatars can be unlocked through the Reward Road.`,
+                    `Ödül Yolu üzerinden açılabilecek ${remainingToUnlock} avatar daha var.`,
+                  )}
+                </span>
+                {onOpenThemeStore && (
+                  <button
+                    type="button"
+                    onClick={onOpenThemeStore}
+                    className="inline-flex items-center gap-1 font-extrabold va-accent-text hover:underline cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t(uiLang, 'Open Reward Road', 'Ödül Yolunu Aç')}
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {/* Redeem Code (Normal Users — lives exclusively in Settings) */}
       {onRedeemXpAwarded && onRefreshServerState && (
@@ -870,8 +912,8 @@ export function SettingsView({
               <div className="text-xs text-slate-500 dark:text-slate-400">
                 {t(
                   uiLang,
-                  'Collapse the left navigation sidebar into an icon-only rail. Turn off to keep full labels while staying in Immersive Mode.',
-                  'Sol gezinme çubuğunu yalnızca simge moduna daraltır. Odak Modunda kalarak tam etiketleri görmek için kapatabilirsin.',
+                  'Replace the sidebar with an ultra-compact floating icon bar. Turn off to restore the full sidebar while staying in Immersive Mode.',
+                  'Kenar çubuğunu yalnızca simgelerden oluşan ultra-kompakt yüzen menüye dönüştürür. Odak Modunda kalarak tam menüyü görmek için kapatabilirsin.',
                 )}
               </div>
             </div>
