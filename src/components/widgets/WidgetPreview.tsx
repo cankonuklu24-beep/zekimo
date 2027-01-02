@@ -1,9 +1,9 @@
-import { Flame, Star } from 'lucide-react';
+import { Clock, Flame, Gauge, Layers, ShieldCheck, Star } from 'lucide-react';
 import type { DashboardWidgetId } from '../../lib/widgetStore';
 
 /**
- * Miniature theme-aware live preview of each dashboard widget used in the
- * XP Widget Store and Dashboard Editor. Every preview inherits the active
+ * Miniature theme-aware live preview of each universal dashboard widget used in
+ * the Widget Store and Grid Dashboard Editor. Every preview inherits the active
  * Zekimo theme's surfaces, borders, shadows, typography, radii, and accents.
  */
 export function WidgetMiniPreview({
@@ -13,6 +13,91 @@ export function WidgetMiniPreview({
   widgetId: DashboardWidgetId;
   heightClass?: string;
 }) {
+  if (widgetId === 'kpi-studied') {
+    return (
+      <div className={`va-subcard va-widget-card relative flex ${heightClass} w-full flex-col justify-between overflow-hidden p-3.5`}>
+        <div className="flex items-center justify-between">
+          <span className="va-widget-title !text-[9px]">STUDIED</span>
+          <span className="flex h-6 w-6 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--va-accent-soft)', color: 'var(--va-accent)' }}>
+            <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+        </div>
+        <div>
+          <p className="va-widget-num text-xl">
+            33 <span className="text-xs font-bold opacity-65">cards</span>
+          </p>
+          <p className="mt-0.5 text-[10px] font-semibold opacity-60">1×1 · Resizable</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (widgetId === 'kpi-time') {
+    return (
+      <div className={`va-subcard va-widget-card relative flex ${heightClass} w-full flex-col justify-between overflow-hidden p-3.5`}>
+        <div className="flex items-center justify-between">
+          <span className="va-widget-title !text-[9px]">TIME</span>
+          <span className="flex h-6 w-6 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--va-accent-soft)', color: 'var(--va-accent)' }}>
+            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+        </div>
+        <div>
+          <p className="va-widget-num text-xl">
+            4.7 <span className="text-xs font-bold opacity-65">min</span>
+          </p>
+          <p className="mt-0.5 text-[10px] font-semibold opacity-60">1×1 · Resizable</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (widgetId === 'kpi-pace') {
+    return (
+      <div className={`va-subcard va-widget-card relative flex ${heightClass} w-full flex-col justify-between overflow-hidden p-3.5`}>
+        <div className="flex items-center justify-between">
+          <span className="va-widget-title !text-[9px]">PACE</span>
+          <span className="flex h-6 w-6 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--va-accent-soft)', color: 'var(--va-accent)' }}>
+            <Gauge className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+        </div>
+        <div>
+          <p className="va-widget-num text-xl">
+            8.5 <span className="text-xs font-bold opacity-65">s/card</span>
+          </p>
+          <p className="mt-0.5 text-[10px] font-semibold opacity-60">1×1 · Resizable</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (widgetId === 'kpi-retention') {
+    return (
+      <div className={`va-subcard va-widget-card relative flex ${heightClass} w-full flex-col justify-between overflow-hidden p-3.5`}>
+        <div className="flex items-center justify-between">
+          <span className="va-widget-title !text-[9px]">RETENTION</span>
+          <span className="flex h-6 w-6 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--va-accent-soft)', color: 'var(--va-accent)' }}>
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+        </div>
+        <div className="space-y-1">
+          <p className="va-widget-num text-xl">84%</p>
+          <div className="flex items-center gap-0.5">
+            {[0, 1, 2, 3, 4].map((s) => (
+              <Star
+                key={s}
+                className="h-3 w-3"
+                fill={s < 4 ? 'var(--va-accent)' : 'none'}
+                stroke={s < 4 ? 'var(--va-accent)' : 'currentColor'}
+                strokeOpacity={s < 4 ? 1 : 0.32}
+                aria-hidden="true"
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (widgetId === 'study-activity') {
     const bars = [14, 0, 30, 48, 76, 36, 0, 60, 94, 42, 20, 0];
     return (
@@ -55,48 +140,6 @@ export function WidgetMiniPreview({
             );
           })}
         </div>
-      </div>
-    );
-  }
-
-  if (widgetId === 'kpi-summary') {
-    return (
-      <div
-        className={`va-subcard va-widget-card relative grid ${heightClass} w-full grid-cols-2 gap-1.5 overflow-hidden p-2.5`}
-      >
-        {[
-          { k: 'STUDIED', v: '33', u: 'cards' },
-          { k: 'TIME', v: '4.7', u: 'min' },
-          { k: 'PACE', v: '8.5', u: 's/card' },
-          { k: 'RETENTION', v: '84%', stars: true },
-        ].map((item) => (
-          <div
-            key={item.k}
-            className="va-widget-kpi flex flex-col justify-between p-1.5"
-          >
-            <span className="va-widget-title !text-[7px]">{item.k}</span>
-            <div className="flex items-baseline justify-between gap-1">
-              <span className="va-widget-num text-xs">
-                {item.v}
-                {item.u && <span className="ml-0.5 text-[8px] font-semibold opacity-65">{item.u}</span>}
-              </span>
-              {item.stars && (
-                <span className="inline-flex items-center gap-[1px]">
-                  {[0, 1, 2, 3, 4].map((s) => (
-                    <Star
-                      key={s}
-                      className="h-2 w-2"
-                      fill={s < 4 ? '#14b8a6' : 'none'}
-                      stroke={s < 4 ? '#14b8a6' : 'currentColor'}
-                      strokeOpacity={s < 4 ? 1 : 0.35}
-                      aria-hidden="true"
-                    />
-                  ))}
-                </span>
-              )}
-            </div>
-          </div>
-        ))}
       </div>
     );
   }

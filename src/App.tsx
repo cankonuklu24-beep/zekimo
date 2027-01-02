@@ -67,12 +67,18 @@ import {
 } from './lib/themeStore';
 import {
   DEFAULT_DASHBOARD_WIDGETS,
-  loadDashboardWidgets,
-  restoreDefaultDashboardWidgets,
-  saveDashboardWidgets,
   syncWidgetUnlocksForXp,
   type DashboardWidgetId,
 } from './lib/widgetStore';
+import {
+  addGridWidget,
+  loadDashboardGridLayout,
+  parseDashboardGridLayout,
+  removeGridWidget,
+  restoreDefaultDashboardGrid,
+  saveDashboardGridLayout,
+  type DashboardGridItem,
+} from './lib/dashboardGrid';
 import {
   loadSelectedAvatarId,
   saveSelectedAvatarId,
@@ -90,6 +96,7 @@ import {
 } from './lib/rewardRoad';
 import {
   fetchServerProgressionState,
+  saveCloudDashboardLayout,
   type CodeRedemptionRecord,
 } from './lib/progressionApi';
 import {
@@ -251,8 +258,8 @@ export default function App() {
   const onboardingOpenedAtRef = useRef<number | null>(null);
   const [unlockedThemeIds, setUnlockedThemeIds] = useState<VisualThemeId[]>(['liquid-glass', 'osmo']);
   const [unlockedWidgetIds, setUnlockedWidgetIds] = useState<DashboardWidgetId[]>([...DEFAULT_DASHBOARD_WIDGETS]);
-  const [dashboardWidgets, setDashboardWidgets] = useState<DashboardWidgetId[]>(() =>
-    loadDashboardWidgets(workspace.activeUserId),
+  const [dashboardGrid, setDashboardGrid] = useState<DashboardGridItem[]>(() =>
+    loadDashboardGridLayout(workspace.activeUserId),
   );
   const [hourlyBuckets, setHourlyBuckets] = useState<UserHourlyActivityMap>(() =>
     loadUserActivityLog(workspace.activeUserId),
@@ -261,6 +268,7 @@ export default function App() {
     loadUserDailyBreakdown(workspace.activeUserId),
   );
   const [storeSection, setStoreSection] = useState<RewardRoadTab>('road');
+  const [collectionSection, setCollectionSection] = useState<'themes' | 'wallpapers' | 'avatars' | 'widgets' | 'history'>('themes');
   const [rewardModalQueue, setRewardModalQueue] = useState<RewardMilestone[]>([]);
   const [unlockedMilestoneIds, setUnlockedMilestoneIds] = useState<string[]>([]);
   const [unlockedAvatarIds, setUnlockedAvatarIds] = useState<string[]>([]);
@@ -364,6 +372,12 @@ export default function App() {
           },
         };
       });
+    }
+    if (state.dashboard_layout) {
+      const cloudGrid = parseDashboardGridLayout(state.dashboard_layout);
+      if (cloudGrid) {
+        setDashboardGrid(saveDashboardGridLayout(workspace.activeUserId, cloudGrid));
+      }
     }
   }, [session, workspace.activeUserId]);
 
@@ -1033,7 +1047,7 @@ export default function App() {
 
     let activeManual = manualRewardUnlocks;
     if (isInitialOrUserSwitch) {
-      setDashboardWidgets(loadDashboardWidgets(uid));
+      setDashboardGrid(loadDashboardGridLayout(uid));
       setHourlyBuckets(loadUserActivityLog(uid));
       setDailyBreakdown(loadUserDailyBreakdown(uid));
       setSelectedAvatarId(loadSelectedAvatarId(uid));
@@ -1168,28 +1182,48 @@ export default function App() {
   const openWidgetStore = useCallback(() => {
     setHasNewThemeUnlock(false);
     setStoreSection('collection');
+    setCollectionSection('widgets');
     navigateTab('store');
   }, [navigateTab]);
 
-  const handleChangeDashboardWidgets = useCallback(
-    (next: DashboardWidgetId[]) => {
-      setDashboardWidgets(saveDashboardWidgets(activeProfile.id, next));
+  const persistDashboardGrid = useCallback(
+    (next: DashboardGridItem[]) => {
+      const saved = saveDashboardGridLayout(activeProfile.id, next);
+      setDashboardGrid(saved);
+      if (session) {
+        void saveCloudDashboardLayout(saved);
+      }
+      return saved;
     },
-    [activeProfile.id],
+    [activeProfile.id, session],
   );
 
   const handleRestoreDefaultWidgets = useCallback(() => {
-    setDashboardWidgets(restoreDefaultDashboardWidgets(activeProfile.id));
-  }, [activeProfile.id]);
+    const saved = restoreDefaultDashboardGrid(activeProfile.id);
+    setDashboardGrid(saved);
+    if (session) {
+      void saveCloudDashboardLayout(saved);
+    }
+  }, [activeProfile.id, session]);
 
   const handleToggleDashboardWidget = useCallback(
     (id: DashboardWidgetId) => {
-      setDashboardWidgets((prev) => {
-        const next = prev.includes(id) ? prev.filter((w) => w !== id) : [...prev, id];
-        return saveDashboardWidgets(activeProfile.id, next);
+      setDashboardGrid((prev) => {
+        const exists = prev.some((it) => it.id === id);
+        const next = exists ? removeGridWidget(prev, id) : addGridWidget(prev, id);
+        const saved = saveDashboardGridLayout(activeProfile.id, next);
+        if (session) {
+          void saveCloudDashboardLayout(saved);
+        }
+        return saved;
       });
     },
-    [activeProfile.id],
+    [activeProfile.id, session],
+  );
+
+  const activeDashboardWidgetIds = useMemo(
+    () => dashboardGrid.map((it) => it.id),
+    [dashboardGrid],
   );
 
   const activeCourseId: CourseId =
@@ -1470,7 +1504,7 @@ export default function App() {
             </div>
           )}
 
-      <main className={`mx-auto max-w-5xl px-4 sm:px-6 md:pb-6 ${!immersive && !session ? 'md:pt-2' : 'md:pt-5'} ${immersive ? 'pb-6 pt-3' : 'pb-24 pt-4'}`}>
+      <main className={`mx-auto px-4 sm:px-6 md:pb-6 ${activeTab === 'store' ? 'max-w-6xl' : 'max-w-5xl'} ${!immersive && !session ? 'md:pt-2' : 'md:pt-5'} ${immersive ? 'pb-6 pt-3' : 'pb-24 pt-4'}`}>
         <Suspense fallback={<div className="py-16 text-center text-sm font-bold text-slate-400">…</div>}>
         <AnimatePresence>
           {!immersive && showOnboardingPrompt && !showOnboarding && (
@@ -1551,9 +1585,9 @@ export default function App() {
             }}
             hourlyBuckets={hourlyBuckets}
             dailyBreakdown={dailyBreakdown}
-            activeWidgets={dashboardWidgets}
+            gridLayout={dashboardGrid}
             unlockedWidgetIds={unlockedWidgetIds}
-            onChangeDashboardWidgets={handleChangeDashboardWidgets}
+            onChangeGridLayout={persistDashboardGrid}
             onRestoreDefaultWidgets={handleRestoreDefaultWidgets}
             onOpenWidgetStore={openWidgetStore}
           />
@@ -1838,13 +1872,10 @@ export default function App() {
             claimedMilestoneIds={claimedMilestoneIds}
             pendingNotificationIds={pendingNotificationIds}
             rewardHistory={rewardHistory}
-            activeDashboardWidgets={dashboardWidgets}
+            activeDashboardWidgets={activeDashboardWidgetIds}
             selectedAvatarId={selectedAvatarId}
             initialTab={storeSection}
-            signedIn={Boolean(session)}
-            isDeveloper={isDeveloper}
-            serverUserId={session?.user.id ?? null}
-            redemptions={serverRedemptions}
+            initialCollectionSection={collectionSection}
             onSelectAvatar={handleSelectAvatar}
             onToggleDashboardWidget={handleToggleDashboardWidget}
             onClaimMilestone={handleClaimMilestone}
@@ -1853,39 +1884,6 @@ export default function App() {
             onStartStudying={() => {
               navigateTab('study');
               setSessionSeed((s) => s + 1);
-            }}
-            onRequestSignIn={() => setAuthModalOpen(true)}
-            onRedeemXpAwarded={(awarded, serverLifetimeXp) => {
-              setWorkspace((prev) => {
-                const cur = prev.profiles[prev.activeUserId];
-                const nextXp = Math.max(cur.xp_total + awarded, serverLifetimeXp);
-                return {
-                  ...prev,
-                  profiles: {
-                    ...prev.profiles,
-                    [prev.activeUserId]: { ...cur, xp_total: nextXp },
-                  },
-                };
-              });
-              playSfx('unlock');
-            }}
-            onDeveloperActivated={() => {
-              setIsDeveloper(true);
-            }}
-            onRefreshServerState={refreshServerProgression}
-            onDevSelfProgressionUpdated={(newXp, manualUnlocks) => {
-              if (typeof newXp === 'number') {
-                setWorkspace((prev) => ({
-                  ...prev,
-                  profiles: {
-                    ...prev.profiles,
-                    [prev.activeUserId]: { ...prev.profiles[prev.activeUserId], xp_total: Math.max(0, newXp) },
-                  },
-                }));
-              }
-              if (Array.isArray(manualUnlocks)) {
-                setManualRewardUnlocks(saveManualRewardUnlocks(activeProfile.id, manualUnlocks));
-              }
             }}
           />
         ) : activeTab === 'settings' ? (
@@ -1921,6 +1919,42 @@ export default function App() {
             onSelectAvatar={handleSelectAvatar}
             xpTotal={activeProfile.xp_total}
             onOpenThemeStore={openThemeStore}
+            signedIn={Boolean(session)}
+            isDeveloper={isDeveloper}
+            serverUserId={session?.user.id ?? null}
+            redemptions={serverRedemptions}
+            onRedeemXpAwarded={(awarded, serverLifetimeXp) => {
+              setWorkspace((prev) => {
+                const cur = prev.profiles[prev.activeUserId];
+                const nextXp = Math.max(cur.xp_total + awarded, serverLifetimeXp);
+                return {
+                  ...prev,
+                  profiles: {
+                    ...prev.profiles,
+                    [prev.activeUserId]: { ...cur, xp_total: nextXp },
+                  },
+                };
+              });
+              playSfx('unlock');
+            }}
+            onDeveloperActivated={() => {
+              setIsDeveloper(true);
+            }}
+            onRefreshServerState={refreshServerProgression}
+            onDevSelfProgressionUpdated={(newXp, manualUnlocks) => {
+              if (typeof newXp === 'number') {
+                setWorkspace((prev) => ({
+                  ...prev,
+                  profiles: {
+                    ...prev.profiles,
+                    [prev.activeUserId]: { ...prev.profiles[prev.activeUserId], xp_total: Math.max(0, newXp) },
+                  },
+                }));
+              }
+              if (Array.isArray(manualUnlocks)) {
+                setManualRewardUnlocks(saveManualRewardUnlocks(activeProfile.id, manualUnlocks));
+              }
+            }}
             planLabel={
               session
                 ? `${cloudProfile?.plan === 'premium' ? 'Premium' : t(uiLang, 'Free', 'Ücretsiz')}${
@@ -2122,7 +2156,7 @@ export default function App() {
             setThemeWallpaper(m.wallpaperId);
           } else if (m.category === 'avatar-pack' && m.avatarIds?.length) {
             handleSelectAvatar(m.avatarIds[0]);
-          } else if (m.category === 'widget' && m.widgetId && !dashboardWidgets.includes(m.widgetId)) {
+          } else if (m.category === 'widget' && m.widgetId && !activeDashboardWidgetIds.includes(m.widgetId)) {
             handleToggleDashboardWidget(m.widgetId);
           }
           playSfx('good');
