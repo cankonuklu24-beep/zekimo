@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/web-KddP41P9.js","assets/dist-WqJyy259.js"])))=>i.map(i=>d[i]);
+import{r as e}from"./dist-WqJyy259.js";import{n}from"./preload-helper-CTgGbpMg.js";var t=e(`Browser`,{web:()=>n(()=>import(`./web-KddP41P9.js`).then(e=>()=>new e.BrowserWeb),__vite__mapDeps([0,1]))});export{t as Browser};
