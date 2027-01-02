@@ -3108,6 +3108,8 @@ html.dark[data-va-theme="christmas"] .va-widget-kpi {
 }
 
 .va-road-scroll {
+  scroll-behavior: auto;
+  overscroll-behavior-x: contain;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--va-accent) 45%, transparent) transparent;
 }

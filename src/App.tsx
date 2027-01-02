@@ -1483,7 +1483,11 @@ export default function App() {
         </aside>
         ) : null}
 
-        <div className={`min-w-0 flex-1 ${!immersive && isFloatingNav ? 'md:pl-[84px]' : ''}`}>
+        <div
+          className={`flex min-h-[100dvh] min-w-0 flex-1 flex-col ${
+            !immersive && isFloatingNav ? 'md:pl-[84px]' : ''
+          }`}
+        >
           {/* Phone top bar (hidden during study/games and when floating immersive dock is active) */}
           <header
             className={`va-header sticky top-0 z-30 items-center justify-between gap-3 px-4 py-2 md:hidden ${
@@ -1560,7 +1564,11 @@ export default function App() {
 
           {/* Desktop top-right bar: single clean Google sign-in entry point when unauthenticated */}
           {!immersive && !session && (
-            <div className="mx-auto hidden max-w-5xl items-center justify-end px-4 pt-4 sm:px-6 md:flex">
+            <div
+              className={`mx-auto hidden w-full ${
+                activeTab === 'store' ? 'max-w-none pt-3' : 'max-w-5xl pt-4'
+              } items-center justify-end px-4 sm:px-6 md:flex`}
+            >
               <GoogleSignInTopButton
                 uiLang={uiLang}
                 prominent={googleFirstVisitHighlight}
@@ -1571,9 +1579,15 @@ export default function App() {
           )}
 
       <main
-        className={`mx-auto ${activeTab === 'store' ? 'max-w-6xl' : 'max-w-5xl'} px-4 sm:px-6 md:pb-6 ${
-          !immersive && !session ? 'md:pt-2' : 'md:pt-4'
-        } ${immersive ? 'pb-6 pt-3' : 'pb-24 pt-3'}`}
+        className={
+          activeTab === 'store'
+            ? `flex w-full flex-1 flex-col px-4 sm:px-6 pb-24 pt-3 md:pb-4 ${
+                !immersive && !session ? 'md:pt-2' : 'md:pt-4'
+              }`
+            : `mx-auto w-full max-w-5xl flex-1 px-4 sm:px-6 md:pb-6 ${
+                !immersive && !session ? 'md:pt-2' : 'md:pt-4'
+              } ${immersive ? 'pb-6 pt-3' : 'pb-24 pt-3'}`
+        }
       >
         <Suspense fallback={<div className="py-16 text-center text-sm font-bold text-slate-400">…</div>}>
         <AnimatePresence>
@@ -1621,6 +1635,7 @@ export default function App() {
           initial={effectiveAnimations ? { opacity: 0, y: 6 } : false}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: effectiveAnimations ? 0.2 : 0, ease: [0.22, 1, 0.36, 1] }}
+          className={activeTab === 'store' ? 'flex min-h-0 flex-1 flex-col' : undefined}
         >
         {activeTab === 'home' ? (
           <HomeView
