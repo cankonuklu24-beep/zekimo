@@ -170,6 +170,45 @@ export function ThemeMiniPreview({
     );
   }
 
+  if (themeId === 'christmas') {
+    return (
+      <div
+        className={`relative ${heightClass} w-full overflow-hidden rounded-xl border border-amber-300/45 p-3`}
+        style={{
+          background:
+            'radial-gradient(circle at 20% 15%, rgba(254,243,199,0.42) 0%, transparent 45%), radial-gradient(circle at 82% 85%, rgba(185,28,28,0.34) 0%, transparent 50%), linear-gradient(160deg, #0f3829 0%, #164e38 55%, #0a241b 100%)',
+        }}
+      >
+        {/* Subtle static snow specks */}
+        <span aria-hidden="true" className="absolute left-4 top-2.5 h-1.5 w-1.5 rounded-full bg-white/80" />
+        <span aria-hidden="true" className="absolute right-8 top-3 h-1 w-1 rounded-full bg-amber-200/90" />
+        <span aria-hidden="true" className="absolute left-1/2 top-2 h-1 w-1 rounded-full bg-white/70" />
+
+        <div
+          className="relative z-10 flex h-full flex-col justify-between rounded-xl border border-amber-200/40 bg-[#fbfdfc]/92 p-2.5 shadow-md"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-extrabold text-[#0f3829]">la nieve · snow</span>
+            <span className="rounded-full bg-[#fef3c7] px-2 py-0.5 text-[10px] font-extrabold text-[#92400e]">
+              Winter
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="h-2 w-24 overflow-hidden rounded-full bg-[#d1fae5]">
+              <div className="h-full w-4/5 rounded-full" style={{ backgroundColor: accentColor }} />
+            </div>
+            <span
+              className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold text-white shadow-sm"
+              style={{ backgroundColor: accentColor }}
+            >
+              Noel
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (themeId === 'risograph') {
     return (
       <div className={`relative ${heightClass} w-full overflow-hidden rounded-sm bg-[#f3eee3] p-3`}>

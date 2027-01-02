@@ -6,11 +6,14 @@ import { t } from '../lib/i18n';
 import { loc } from '../lib/locale';
 import { calculateLevelFromXp } from '../lib/xp';
 import type { NextUnlockInfo } from '../lib/themeStore';
+import type { NextRewardMilestoneInfo } from '../lib/rewardRoad';
 
 interface XpCounterProps {
   xp: number;
   uiLang: UiLanguage;
   nextUnlock: NextUnlockInfo | null;
+  nextReward?: NextRewardMilestoneInfo | null;
+  unseenRewardCount?: number;
   variant: 'sidebar' | 'compact' | 'dashboard';
   onClick: () => void;
   hasNewUnlock?: boolean;
@@ -72,6 +75,8 @@ export function XpCounter({
   xp,
   uiLang,
   nextUnlock,
+  nextReward = null,
+  unseenRewardCount = 0,
   variant,
   onClick,
   hasNewUnlock = false,
@@ -80,13 +85,22 @@ export function XpCounter({
   const level = calculateLevelFromXp(xp);
   const localeCode = uiLang === 'tr' ? 'tr-TR' : 'en-US';
   const formattedXp = displayed.toLocaleString(localeCode);
+  const badgeText = unseenRewardCount > 9 ? '9+' : String(unseenRewardCount);
 
   if (variant === 'compact') {
     return (
       <button
         type="button"
         onClick={onClick}
-        aria-label={t(uiLang, `${xp} XP — Open Theme Store`, `${xp} XP — Tema Mağazasını Aç`)}
+        aria-label={t(
+          uiLang,
+          unseenRewardCount > 0
+            ? `${xp} XP — ${unseenRewardCount} unseen reward notifications`
+            : `${xp} XP — Open Reward Road`,
+          unseenRewardCount > 0
+            ? `${xp} XP — ${unseenRewardCount} görülmemiş ödül bildirimi`
+            : `${xp} XP — Ödül Yolunu Aç`,
+        )}
         className={`va-subcard va-xp-pill relative inline-flex h-9 shrink-0 items-center gap-1.5 px-2.5 text-sm font-extrabold transition-transform active:scale-95 cursor-pointer ${
           pulsing ? 'zekimo-xp-pulse' : ''
         }`}
@@ -95,12 +109,19 @@ export function XpCounter({
           <Zap className="h-3 w-3" fill="currentColor" strokeWidth={2.5} aria-hidden="true" />
         </span>
         <span className="va-xp-value tabular-nums">{formattedXp}</span>
-        {hasNewUnlock && (
+        {unseenRewardCount > 0 ? (
+          <span
+            aria-label={t(uiLang, `${unseenRewardCount} unseen rewards`, `${unseenRewardCount} bekleyen ödül`)}
+            className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-black leading-none text-white shadow-sm tabular-nums"
+          >
+            {badgeText}
+          </span>
+        ) : hasNewUnlock ? (
           <span
             aria-hidden="true"
             className="va-xp-dot h-2 w-2 shrink-0 rounded-full"
           />
-        )}
+        ) : null}
         <AnimatePresence>
           {gain && (
             <motion.span
@@ -120,26 +141,43 @@ export function XpCounter({
   }
 
   if (variant === 'sidebar') {
-    const nextThemeName = nextUnlock
+    const nextLabel = nextReward
       ? uiLang === 'tr'
-        ? nextUnlock.entry.theme.nameTr
-        : loc(nextUnlock.entry.theme.nameEn)
-      : null;
+        ? nextReward.milestone.titleTr
+        : loc(nextReward.milestone.titleEn)
+      : nextUnlock
+        ? uiLang === 'tr'
+          ? nextUnlock.entry.theme.nameTr
+          : loc(nextUnlock.entry.theme.nameEn)
+        : null;
+    const nextPct = nextReward ? nextReward.progressPct : (nextUnlock?.progressPct ?? 100);
 
     return (
       <button
         type="button"
         onClick={onClick}
-        title={t(uiLang, `${xp} XP · Theme Store`, `${xp} XP · Tema Mağazası`)}
+        title={t(uiLang, `${xp} XP · Reward Road`, `${xp} XP · Ödül Yolu`)}
         className={`va-subcard va-xp-widget group relative mb-3 flex w-full flex-col items-center p-2 text-left transition-all lg:items-stretch lg:p-3 cursor-pointer ${
           pulsing ? 'zekimo-xp-pulse' : ''
         }`}
       >
+        {unseenRewardCount > 0 && (
+          <span
+            aria-label={t(
+              uiLang,
+              `${unseenRewardCount} unseen reward notification${unseenRewardCount > 1 ? 's' : ''}`,
+              `${unseenRewardCount} bekleyen ödül bildirimi`,
+            )}
+            className="absolute -right-1.5 -top-1.5 z-10 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-black leading-none text-white shadow-md ring-2 ring-white dark:ring-slate-900 tabular-nums"
+          >
+            {badgeText}
+          </span>
+        )}
         <div className="flex w-full items-center justify-center gap-2.5 lg:justify-between">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="va-xp-badge relative flex h-9 w-9 shrink-0 items-center justify-center">
               <Zap className="h-4 w-4" fill="currentColor" strokeWidth={2.5} aria-hidden="true" />
-              {hasNewUnlock && (
+              {unseenRewardCount === 0 && hasNewUnlock && (
                 <span
                   aria-hidden="true"
                   className="va-xp-dot absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full"
@@ -167,27 +205,27 @@ export function XpCounter({
           {formattedXp}
         </span>
 
-        {/* Desktop mini progression toward next theme unlock */}
-        {nextUnlock && nextThemeName ? (
+        {/* Desktop mini progression toward next Reward Road milestone */}
+        {nextLabel ? (
           <div className="mt-2.5 hidden w-full space-y-1 lg:block">
             <div className="flex items-center justify-between text-[11px] font-bold opacity-75">
               <span className="flex items-center gap-1 truncate">
                 <Sparkles className="va-xp-spark h-3 w-3 shrink-0" aria-hidden="true" />
-                {nextThemeName}
+                {nextLabel}
               </span>
-              <span className="shrink-0 tabular-nums">{nextUnlock.progressPct}%</span>
+              <span className="shrink-0 tabular-nums">{nextPct}%</span>
             </div>
             <div className="va-xp-track h-1.5 w-full overflow-hidden">
               <div
                 className="va-xp-fill zekimo-shimmer-bar h-full transition-[width] duration-500"
-                style={{ width: `${Math.max(nextUnlock.progressPct, 4)}%` }}
+                style={{ width: `${Math.max(nextPct, 4)}%` }}
               />
             </div>
           </div>
         ) : (
           <div className="va-xp-label mt-2 hidden items-center gap-1 text-[11px] font-bold lg:flex">
             <Sparkles className="h-3 w-3" aria-hidden="true" />
-            {t(uiLang, 'All themes unlocked', 'Tüm temalar açık')}
+            {t(uiLang, 'Reward Road complete', 'Ödül Yolu tamamlandı')}
           </div>
         )}
 

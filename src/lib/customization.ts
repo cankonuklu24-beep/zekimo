@@ -7,6 +7,7 @@ export type VisualThemeId =
   | 'neon'
   | 'retro'
   | 'chalkboard'
+  | 'christmas'
   | 'risograph';
 
 export type FontFamilyId =
@@ -41,6 +42,13 @@ export interface CustomizationSettings {
   animationsEnabled: boolean;
   backgroundPreset: BackgroundPresetId;
   hasCustomBackground: boolean;
+  /** Optional Reward Road themed wallpaper ID overriding the theme's signature canvas. */
+  themeWallpaperId?: string | null;
+  /** Framing controls for user-uploaded custom wallpapers. */
+  customBgPosX?: number; // 0..100 (%)
+  customBgPosY?: number; // 0..100 (%)
+  customBgZoom?: number; // 100..180 (%)
+  customBgDim?: number; // 0..65 (%)
 }
 
 export interface ThemeMeta {
@@ -200,6 +208,23 @@ export const VISUAL_THEMES: ThemeMeta[] = [
     defaultAccent: '#F4D35E',
     defaultRadius: 6,
     supportsGlass: false,
+    supportsGlow: false,
+    supportsRadiusControl: true,
+  },
+  {
+    id: 'christmas',
+    nameEn: 'Christmas',
+    nameTr: 'Yılbaşı',
+    taglineEn: 'Evergreen · Snowfall · Cranberry & Gold',
+    taglineTr: 'Çam Yeşili · Kar Yağışı · Kızılcık & Altın',
+    descriptionEn:
+      'Festive and refined winter atmosphere with deep evergreen surfaces, snow-white cards, cranberry red accents, warm lights, and gentle snowfall.',
+    descriptionTr:
+      'Koyu çam yeşili yüzeyler, kar beyazı kartlar, kızılcık kırmızısı vurgular, sıcak ışıklar ve nazik kar yağışıyla zarif kış atmosferi.',
+    defaultFont: 'nunito-sans',
+    defaultAccent: '#b91c1c',
+    defaultRadius: 18,
+    supportsGlass: true,
     supportsGlow: false,
     supportsRadiusControl: true,
   },
@@ -416,6 +441,11 @@ export function getDefaultCustomization(): CustomizationSettings {
     animationsEnabled: !detectSystemReducedMotion(),
     backgroundPreset: 'theme-default',
     hasCustomBackground: false,
+    themeWallpaperId: null,
+    customBgPosX: 50,
+    customBgPosY: 50,
+    customBgZoom: 100,
+    customBgDim: 28,
   };
 }
 
@@ -514,6 +544,7 @@ export function loadCustomizationSettings(): CustomizationSettings {
       'neon',
       'retro',
       'chalkboard',
+      'christmas',
       'risograph',
     ]);
     const validFonts = new Set<FontFamilyId>([
@@ -570,6 +601,11 @@ export function loadCustomizationSettings(): CustomizationSettings {
           : fallback.animationsEnabled,
       backgroundPreset,
       hasCustomBackground: Boolean(parsed.hasCustomBackground),
+      themeWallpaperId: typeof parsed.themeWallpaperId === 'string' ? parsed.themeWallpaperId : null,
+      customBgPosX: clampNumber(Number(parsed.customBgPosX ?? 50), 0, 100),
+      customBgPosY: clampNumber(Number(parsed.customBgPosY ?? 50), 0, 100),
+      customBgZoom: clampNumber(Number(parsed.customBgZoom ?? 100), 100, 180),
+      customBgDim: clampNumber(Number(parsed.customBgDim ?? 28), 0, 65),
     };
   } catch {
     return fallback;

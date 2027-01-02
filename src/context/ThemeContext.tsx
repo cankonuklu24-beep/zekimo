@@ -63,6 +63,13 @@ interface ThemeContextValue {
   setBorderRadius: (radius: number) => void;
   setAnimationsEnabled: (enabled: boolean) => void;
   setBackgroundPreset: (preset: BackgroundPresetId) => void;
+  setThemeWallpaper: (wallpaperId: string | null) => void;
+  setCustomBackgroundFraming: (framing: {
+    posX?: number;
+    posY?: number;
+    zoom?: number;
+    dim?: number;
+  }) => void;
   uploadCustomBackground: (file: File) => Promise<{ ok: true } | { ok: false; error: 'type' | 'size' | 'io' }>;
   removeCustomBackground: () => Promise<void>;
   resetToDefaults: () => Promise<void>;
@@ -220,6 +227,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         blurIntensity: defaults.blurIntensity,
         glowIntensity: defaults.glowIntensity,
         backgroundPreset: prev.backgroundPreset === 'custom-upload' ? prev.backgroundPreset : 'theme-default',
+        themeWallpaperId: null,
       };
     });
   }, []);
@@ -268,8 +276,37 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setBackgroundPreset = useCallback((backgroundPreset: BackgroundPresetId) => {
-    setSettings((prev) => ({ ...prev, backgroundPreset }));
+    setSettings((prev) => ({
+      ...prev,
+      backgroundPreset,
+      themeWallpaperId: backgroundPreset === 'theme-default' ? prev.themeWallpaperId : null,
+    }));
   }, []);
+
+  const setThemeWallpaper = useCallback((wallpaperId: string | null) => {
+    setSettings((prev) => ({
+      ...prev,
+      backgroundPreset: 'theme-default',
+      themeWallpaperId: wallpaperId,
+    }));
+  }, []);
+
+  const setCustomBackgroundFraming = useCallback(
+    (framing: { posX?: number; posY?: number; zoom?: number; dim?: number }) => {
+      setSettings((prev) => ({
+        ...prev,
+        customBgPosX:
+          framing.posX !== undefined ? clampNumber(framing.posX, 0, 100) : prev.customBgPosX,
+        customBgPosY:
+          framing.posY !== undefined ? clampNumber(framing.posY, 0, 100) : prev.customBgPosY,
+        customBgZoom:
+          framing.zoom !== undefined ? clampNumber(framing.zoom, 100, 180) : prev.customBgZoom,
+        customBgDim:
+          framing.dim !== undefined ? clampNumber(framing.dim, 0, 65) : prev.customBgDim,
+      }));
+    },
+    [],
+  );
 
   const uploadCustomBackground = useCallback(
     async (file: File): Promise<{ ok: true } | { ok: false; error: 'type' | 'size' | 'io' }> => {
@@ -342,6 +379,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setBorderRadius,
       setAnimationsEnabled,
       setBackgroundPreset,
+      setThemeWallpaper,
+      setCustomBackgroundFraming,
       uploadCustomBackground,
       removeCustomBackground,
       resetToDefaults,
@@ -365,6 +404,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setBorderRadius,
       setAnimationsEnabled,
       setBackgroundPreset,
+      setThemeWallpaper,
+      setCustomBackgroundFraming,
       uploadCustomBackground,
       removeCustomBackground,
       resetToDefaults,
