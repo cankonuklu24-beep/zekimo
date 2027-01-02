@@ -49,6 +49,52 @@ export const PENDING_REWARDS_KEY = 'osmo_pending_reward_notifs_v1';
 export const RECORDED_UNLOCKS_KEY = 'osmo_recorded_reward_unlocks_v1';
 export const REWARD_HISTORY_KEY = 'osmo_reward_history_v1';
 export const MANUAL_UNLOCKS_KEY = 'osmo_manual_reward_unlocks_v1';
+export const REWARD_ROAD_POS_KEY = 'osmo_reward_road_pos_v1';
+
+export interface RewardRoadPosition {
+  scrollLeft: number;
+  milestoneId: string | null;
+  updatedAt: number;
+}
+
+export function loadRewardRoadPosition(userId: string): RewardRoadPosition | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(REWARD_ROAD_POS_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, unknown>;
+    const entry = map[userId] as Partial<RewardRoadPosition> | undefined;
+    if (!entry || typeof entry.scrollLeft !== 'number' || !Number.isFinite(entry.scrollLeft)) {
+      return null;
+    }
+    return {
+      scrollLeft: Math.max(0, entry.scrollLeft),
+      milestoneId: typeof entry.milestoneId === 'string' ? entry.milestoneId : null,
+      updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveRewardRoadPosition(
+  userId: string,
+  pos: { scrollLeft: number; milestoneId: string | null },
+): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const raw = localStorage.getItem(REWARD_ROAD_POS_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, RewardRoadPosition>) : {};
+    map[userId] = {
+      scrollLeft: Math.max(0, Math.round(pos.scrollLeft)),
+      milestoneId: pos.milestoneId,
+      updatedAt: Date.now(),
+    };
+    localStorage.setItem(REWARD_ROAD_POS_KEY, JSON.stringify(map));
+  } catch {
+    // storage unavailable
+  }
+}
 
 /**
  * Cumulative XP Reward Road.

@@ -13,6 +13,8 @@ export interface Prefs {
   sounds: boolean;
   /** Hide headings and editing/library controls on the dashboard for a distraction-free workspace. */
   immersiveMode: boolean;
+  /** Collapse left navigation sidebar into a compact icon-only rail when Immersive Mode is enabled. */
+  compactSidebar: boolean;
   /** Suppress full-screen reward popups while studying; rewards still unlock and queue in the badge. */
   dndMode: boolean;
   /** Gentle falling snow when the Christmas theme is active (respects reduced motion). */
@@ -25,6 +27,7 @@ const DEFAULTS: Prefs = {
   navIcons: 'theme',
   sounds: true,
   immersiveMode: false,
+  compactSidebar: true,
   dndMode: false,
   snowfallEnabled: true,
 };
@@ -41,6 +44,7 @@ function read(): Prefs {
       navIcons: parsed.navIcons === 'colour' ? 'colour' : 'theme',
       sounds: parsed.sounds !== false,
       immersiveMode: parsed.immersiveMode === true,
+      compactSidebar: parsed.compactSidebar !== false,
       dndMode: parsed.dndMode === true,
       snowfallEnabled: parsed.snowfallEnabled !== false,
     };
@@ -63,6 +67,22 @@ export function setPref<K extends keyof Prefs>(key: K, value: Prefs[K]) {
     localStorage.setItem(KEY, JSON.stringify(current));
   } catch {
     // storage unavailable: keep for this visit only
+  }
+  listeners.forEach((l) => l());
+}
+
+/**
+ * Toggles Immersive Mode. Enabling Immersive Mode automatically enables Compact Navigation Sidebar
+ * so the left rail collapses smoothly; users can then toggle Compact Navigation Sidebar independently.
+ */
+export function setImmersiveMode(enabled: boolean) {
+  current = enabled
+    ? { ...current, immersiveMode: true, compactSidebar: true }
+    : { ...current, immersiveMode: false };
+  try {
+    localStorage.setItem(KEY, JSON.stringify(current));
+  } catch {
+    // storage unavailable
   }
   listeners.forEach((l) => l());
 }

@@ -433,5 +433,8 @@
  "Balance Layout": "Layout ausgleichen",
  "Auto-balance": "Ausgleichen",
  "My position": "Meine Position",
- "Full Road": "Gesamter Pfad"
+ "Full Road": "Gesamter Pfad",
+ "Compact Navigation Sidebar": "Kompakte Navigationsleiste",
+ "Dev Only": "Nur Entwicklung",
+ "Reset Sandbox": "Testdaten zurücksetzen"
 }

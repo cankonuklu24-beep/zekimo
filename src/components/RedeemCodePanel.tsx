@@ -7,10 +7,16 @@ import {
   translateProgressionError,
   type CodeRedemptionRecord,
 } from '../lib/progressionApi';
+import {
+  sandboxGetRedemptions,
+  sandboxRedeemXpCode,
+} from '../lib/devOverride';
 
 interface RedeemCodePanelProps {
   uiLang: UiLanguage;
   signedIn: boolean;
+  devSandboxMode?: boolean;
+  currentXp?: number;
   redemptions: CodeRedemptionRecord[];
   onRequestSignIn: () => void;
   onXpAwarded: (awarded: number, serverLifetimeXp: number) => void;
@@ -19,12 +25,14 @@ interface RedeemCodePanelProps {
 
 /**
  * Normal-user Redeem Code section (lives exclusively inside Settings).
- * Calls the dedicated `redeem_xp_code` RPC — completely separate from
- * Developer Access and MAX XP developer codes.
+ * Calls the dedicated `redeem_xp_code` RPC in production/authenticated mode,
+ * or isolated local sandbox data strictly when the dev-only override is active without auth.
  */
 export function RedeemCodePanel({
   uiLang,
   signedIn,
+  devSandboxMode = false,
+  currentXp = 0,
   redemptions,
   onRequestSignIn,
   onXpAwarded,
@@ -32,14 +40,19 @@ export function RedeemCodePanel({
 }: RedeemCodePanelProps) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sandboxHistory, setSandboxHistory] = useState<CodeRedemptionRecord[]>(() =>
+    devSandboxMode ? sandboxGetRedemptions() : [],
+  );
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; message: string } | null>(null);
   const localeCode = uiLang === 'tr' ? 'tr-TR' : 'en-US';
+  const canSubmit = signedIn || devSandboxMode;
+  const visibleHistory = devSandboxMode && !signedIn ? sandboxHistory : redemptions;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = code.trim();
     if (!cleaned || busy) return;
-    if (!signedIn) {
+    if (!canSubmit) {
       setFeedback({
         kind: 'err',
         message: t(
@@ -54,8 +67,14 @@ export function RedeemCodePanel({
     setBusy(true);
     setFeedback(null);
     try {
-      const res = await redeemXpCode(cleaned);
+      const res =
+        devSandboxMode && !signedIn
+          ? sandboxRedeemXpCode(cleaned, currentXp)
+          : await redeemXpCode(cleaned);
       setCode('');
+      if (devSandboxMode && !signedIn) {
+        setSandboxHistory(sandboxGetRedemptions());
+      }
       setFeedback({
         kind: 'ok',
         message: t(
@@ -83,8 +102,13 @@ export function RedeemCodePanel({
           <Gift className="h-5 w-5" aria-hidden="true" />
         </span>
         <div>
-          <h2 id="settings-redeem-heading" className="font-display text-xl font-bold">
+          <h2 id="settings-redeem-heading" className="flex flex-wrap items-center gap-2 font-display text-xl font-bold">
             {t(uiLang, 'Redeem Code', 'Kod Kullan')}
+            {devSandboxMode && !signedIn && (
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                {t(uiLang, 'Dev Sandbox', 'Geliştirme Testi')}
+              </span>
+            )}
           </h2>
           <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
             {t(
@@ -96,7 +120,7 @@ export function RedeemCodePanel({
         </div>
       </div>
 
-      {!signedIn ? (
+      {!canSubmit ? (
         <div className="va-inset flex flex-wrap items-center justify-between gap-3 p-3.5">
           <p className="text-xs font-bold opacity-80">
             {t(
@@ -166,14 +190,14 @@ export function RedeemCodePanel({
       )}
 
       {/* User's own redemption history */}
-      {redemptions.length > 0 && (
+      {visibleHistory.length > 0 && (
         <div className="border-t border-slate-200/60 pt-4 dark:border-slate-700/60">
           <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider opacity-70">
             <History className="h-3.5 w-3.5 va-accent-text" aria-hidden="true" />
             {t(uiLang, 'Redemption History', 'Kod Kullanım Geçmişi')}
           </div>
           <ul className="mt-2.5 divide-y divide-slate-200/50 dark:divide-slate-700/50">
-            {redemptions.map((item) => (
+            {visibleHistory.map((item) => (
               <li key={item.id} className="flex items-center justify-between gap-3 py-2 text-xs">
                 <div className="min-w-0">
                   <span className="font-mono font-bold">{item.code_preview || 'ZKM-••••'}</span>

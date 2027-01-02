@@ -8,9 +8,11 @@ import {
   claimRewardMilestone,
   clearPendingRewardNotifications,
   isMilestoneUnlocked,
+  loadRewardRoadPosition,
+  saveRewardRoadPosition,
   syncRewardRoadForXp,
 } from '../lib/rewardRoad';
-import { getPrefs, setPref } from '../lib/prefs';
+import { getPrefs, setImmersiveMode, setPref } from '../lib/prefs';
 
 function mockLocalStorage() {
   const store = new Map<string, string>();
@@ -113,5 +115,30 @@ describe('Zekimo Reward Road, Static Avatars, Theme Wallpapers, Notifications & 
     setPref('snowfallEnabled', false);
     expect(getPrefs().snowfallEnabled).toBe(false);
     setPref('snowfallEnabled', true);
+  });
+
+  it('persists Reward Road scroll/milestone position and manages Immersive Mode + Compact Sidebar independently', () => {
+    expect(loadRewardRoadPosition('u-pos')).toBeNull();
+    saveRewardRoadPosition('u-pos', { scrollLeft: 1420, milestoneId: 'rw-theme-christmas' });
+    const restored = loadRewardRoadPosition('u-pos');
+    expect(restored?.scrollLeft).toBe(1420);
+    expect(restored?.milestoneId).toBe('rw-theme-christmas');
+
+    // Immersive Mode OFF -> ON automatically enables Compact Navigation Sidebar
+    setImmersiveMode(false);
+    expect(getPrefs().immersiveMode).toBe(false);
+    setPref('compactSidebar', false);
+    setImmersiveMode(true);
+    expect(getPrefs().immersiveMode).toBe(true);
+    expect(getPrefs().compactSidebar).toBe(true);
+
+    // User can disable Compact Navigation Sidebar while staying in Immersive Mode
+    setPref('compactSidebar', false);
+    expect(getPrefs().immersiveMode).toBe(true);
+    expect(getPrefs().compactSidebar).toBe(false);
+
+    // Disabling Immersive Mode returns to normal expanded sidebar
+    setImmersiveMode(false);
+    expect(getPrefs().immersiveMode).toBe(false);
   });
 });

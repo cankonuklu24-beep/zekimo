@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Clock, Flame, Gauge, Layers, ShieldCheck, Star } from 'lucide-react';
 import type {
   DailyStat,
@@ -304,47 +304,136 @@ export function StudyActivityWidget({
 
 /* ============================================================================
    WIDGETS B1–B4 — Four Independent, Theme-Harmonized Universal KPI Widgets
-   Each card is an independent widget in the Widget Store & 2D Grid Dashboard,
-   sharing one unified theme-native design family across light & dark modes.
+   Typography, icon scale, star size, and centering adapt continuously to each
+   widget's actual rendered width & height via ResizeObserver.
    ============================================================================ */
+function useContainerSize<T extends HTMLElement>() {
+  const ref = useRef<T | null>(null);
+  const [size, setSize] = useState<{ width: number; height: number }>({ width: 220, height: 112 });
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setSize((prev) =>
+          Math.abs(prev.width - rect.width) > 2 || Math.abs(prev.height - rect.height) > 2
+            ? { width: rect.width, height: rect.height }
+            : prev,
+        );
+      }
+    };
+    update();
+
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  return { ref, ...size };
+}
+
 function KpiTileFrame({
   label,
   icon,
   value,
   unit,
-  footer,
+  renderStars,
 }: {
   label: string;
   icon: ReactNode;
   value: string;
   unit?: string;
-  footer?: ReactNode;
+  renderStars?: (starPx: number) => ReactNode;
 }) {
+  const { ref, width, height } = useContainerSize<HTMLElement>();
+
+  // Continuous responsive typography based on actual rendered container dimensions
+  const isExpanded = width >= 270 || height >= 150;
+  const isLarge = width >= 360 || height >= 200;
+  const lengthPenalty = value.length > 6 ? 0.84 : value.length > 4 ? 0.92 : 1;
+  const baseScale = Math.min(width * 0.145, height * 0.285);
+  const valueFontPx = Math.round(Math.max(20, Math.min(54, baseScale * lengthPenalty)));
+  const unitFontPx = Math.round(Math.max(12, Math.min(20, valueFontPx * 0.44)));
+  const labelFontPx = Math.round(Math.max(10.5, Math.min(14.5, 10.5 + (valueFontPx - 20) * 0.12)));
+  const badgePx = Math.round(Math.max(26, Math.min(42, 26 + (valueFontPx - 20) * 0.42)));
+  const starPx = Math.round(Math.max(13, Math.min(23, 13 + (valueFontPx - 20) * 0.28)));
+  const padPx = isLarge ? 22 : isExpanded ? 18 : 14;
+
   return (
     <section
+      ref={ref}
       aria-label={label}
-      className="va-card va-widget-card va-kpi-tile flex h-full flex-col justify-between gap-2.5 p-4"
+      style={{ padding: `${padPx}px` }}
+      className={`va-card va-widget-card va-kpi-tile flex h-full w-full flex-col overflow-hidden ${
+        isExpanded ? 'items-center justify-center text-center' : 'justify-between'
+      }`}
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="va-widget-title">{label}</span>
+      <div
+        className={`flex items-center gap-2 ${
+          isExpanded ? 'justify-center' : 'w-full justify-between'
+        }`}
+      >
+        {isExpanded && (
+          <span
+            className="flex shrink-0 items-center justify-center rounded-xl transition-all"
+            style={{
+              width: `${badgePx}px`,
+              height: `${badgePx}px`,
+              backgroundColor: 'var(--va-accent-soft)',
+              color: 'var(--va-accent)',
+            }}
+          >
+            {icon}
+          </span>
+        )}
         <span
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
-          style={{
-            backgroundColor: 'var(--va-accent-soft)',
-            color: 'var(--va-accent)',
-          }}
+          className="va-widget-title truncate"
+          style={{ fontSize: `${labelFontPx}px` }}
         >
-          {icon}
+          {label}
         </span>
+        {!isExpanded && (
+          <span
+            className="flex shrink-0 items-center justify-center rounded-lg"
+            style={{
+              width: `${badgePx}px`,
+              height: `${badgePx}px`,
+              backgroundColor: 'var(--va-accent-soft)',
+              color: 'var(--va-accent)',
+            }}
+          >
+            {icon}
+          </span>
+        )}
       </div>
-      <div>
-        <p className="va-widget-num text-xl sm:text-2xl">
+
+      <div
+        className={`flex flex-col ${isExpanded ? 'items-center' : 'items-start'}`}
+        style={{ marginTop: isExpanded ? `${Math.round(Math.min(18, height * 0.06))}px` : '8px' }}
+      >
+        <p
+          className="va-widget-num leading-none tracking-tight"
+          style={{ fontSize: `${valueFontPx}px` }}
+        >
           {value}
           {unit && (
-            <span className="ml-1 text-xs font-bold opacity-65 sm:text-sm">{unit}</span>
+            <span
+              className="ml-1.5 font-bold opacity-65"
+              style={{ fontSize: `${unitFontPx}px` }}
+            >
+              {unit}
+            </span>
           )}
         </p>
-        {footer && <div className="mt-1.5">{footer}</div>}
+        {renderStars && (
+          <div style={{ marginTop: isExpanded ? '10px' : '6px' }}>
+            {renderStars(starPx)}
+          </div>
+        )}
       </div>
     </section>
   );
@@ -364,7 +453,7 @@ export function StudiedKpiWidget({
   return (
     <KpiTileFrame
       label={t(uiLang, 'STUDIED', 'ÇALIŞILAN')}
-      icon={<Layers className="h-3.5 w-3.5" aria-hidden="true" />}
+      icon={<Layers className="h-[52%] w-[52%]" aria-hidden="true" />}
       value={kpi.totalCards.toLocaleString(localeTag)}
       unit={t(uiLang, 'cards', 'kart')}
     />
@@ -385,7 +474,7 @@ export function TimeKpiWidget({
   return (
     <KpiTileFrame
       label={t(uiLang, 'TIME', 'SÜRE')}
-      icon={<Clock className="h-3.5 w-3.5" aria-hidden="true" />}
+      icon={<Clock className="h-[52%] w-[52%]" aria-hidden="true" />}
       value={decimalMinutes}
       unit={t(uiLang, 'min', 'dk')}
     />
@@ -405,7 +494,7 @@ export function PaceKpiWidget({
   return (
     <KpiTileFrame
       label={t(uiLang, 'PACE', 'HIZ')}
-      icon={<Gauge className="h-3.5 w-3.5" aria-hidden="true" />}
+      icon={<Gauge className="h-[52%] w-[52%]" aria-hidden="true" />}
       value={kpi.avgSecondsPerCard !== null ? kpi.avgSecondsPerCard.toFixed(1) : '—'}
       unit={kpi.avgSecondsPerCard !== null ? t(uiLang, 's/card', 'sn/kart') : undefined}
     />
@@ -426,17 +515,18 @@ export function RetentionKpiWidget({
   return (
     <KpiTileFrame
       label={t(uiLang, 'RETENTION', 'AKILDA KALMA')}
-      icon={<ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />}
+      icon={<ShieldCheck className="h-[52%] w-[52%]" aria-hidden="true" />}
       value={retentionDisplay}
-      footer={
-        <div className="flex items-center gap-0.5" aria-label={`${kpi.starRating}/5`}>
+      renderStars={(starPx) => (
+        <div className="flex items-center gap-1" aria-label={`${kpi.starRating}/5`}>
           {Array.from({ length: 5 }, (_, i) => {
             const filled = i < kpi.starRating;
             return (
               <Star
                 key={i}
-                className="h-3.5 w-3.5"
                 style={{
+                  width: `${starPx}px`,
+                  height: `${starPx}px`,
                   color: filled
                     ? 'var(--va-accent)'
                     : 'color-mix(in srgb, currentColor 24%, transparent)',
@@ -447,7 +537,7 @@ export function RetentionKpiWidget({
             );
           })}
         </div>
-      }
+      )}
     />
   );
 }

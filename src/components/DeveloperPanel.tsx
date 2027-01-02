@@ -33,24 +33,38 @@ import {
   type DevDashboardData,
   type DevRedeemCodeRow,
 } from '../lib/progressionApi';
+import {
+  resetDevSandbox,
+  sandboxCreateCode,
+  sandboxGetDashboard,
+  sandboxGrantXp,
+  sandboxManageMaxXp,
+  sandboxRedeemMaxXp,
+  sandboxRemoveXp,
+  sandboxUnlockReward,
+  sandboxUpdateCode,
+} from '../lib/devOverride';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface DeveloperPanelProps {
   uiLang: UiLanguage;
   currentUserId: string;
   localXp: number;
+  sandboxMode?: boolean;
   onSelfProgressionUpdated: (newXp: number | null, manualUnlocks?: string[]) => void;
 }
 
 /**
  * Separate Server-Authorized Developer Administration Panel.
- * Never accessible without backend verification (`public.is_developer()`).
- * Every action is server-validated and logged to `developer_audit_logs`.
+ * In production, only reachable via server-verified `public.is_developer()`.
+ * When `sandboxMode` is active (explicitly enabled dev environment without auth),
+ * operates strictly on isolated local sandbox storage — never touching real Supabase data.
  */
 export function DeveloperPanel({
   uiLang,
   currentUserId,
   localXp,
+  sandboxMode = false,
   onSelfProgressionUpdated,
 }: DeveloperPanelProps) {
   const [targetUserId, setTargetUserId] = useState(currentUserId);
@@ -93,7 +107,9 @@ export function DeveloperPanel({
     async (uid?: string) => {
       setLoading(true);
       try {
-        const res = await fetchDevDashboardData(uid ?? targetUserId);
+        const res = sandboxMode
+          ? sandboxGetDashboard(localXp)
+          : await fetchDevDashboardData(uid ?? targetUserId);
         setData(res);
         if (res.max_xp_code?.max_xp) {
           setMaxXpTargetValue(String(res.max_xp_code.max_xp));
@@ -104,7 +120,7 @@ export function DeveloperPanel({
         setLoading(false);
       }
     },
-    [targetUserId, uiLang],
+    [targetUserId, uiLang, sandboxMode, localXp],
   );
 
   useEffect(() => {
@@ -116,16 +132,18 @@ export function DeveloperPanel({
     if (!Number.isFinite(amount) || amount <= 0) return;
     setMsg(null);
     try {
-      const res = await devGrantXp(targetUserId, amount, xpReason || 'Admin XP grant');
+      const res = sandboxMode
+        ? sandboxGrantXp(amount, xpReason || 'Dev sandbox grant', localXp)
+        : await devGrantXp(targetUserId, amount, xpReason || 'Admin XP grant');
       setMsg({
         kind: 'ok',
         text: t(
           uiLang,
-          `Granted +${amount.toLocaleString(localeCode)} XP (server lifetime XP: ${res.lifetime_xp.toLocaleString(localeCode)}).`,
-          `+${amount.toLocaleString(localeCode)} XP eklendi (sunucu toplam XP: ${res.lifetime_xp.toLocaleString(localeCode)}).`,
+          `Granted +${amount.toLocaleString(localeCode)} XP (lifetime XP: ${res.lifetime_xp.toLocaleString(localeCode)}).`,
+          `+${amount.toLocaleString(localeCode)} XP eklendi (toplam XP: ${res.lifetime_xp.toLocaleString(localeCode)}).`,
         ),
       });
-      if (res.user_id === currentUserId) {
+      if (sandboxMode || res.user_id === currentUserId) {
         onSelfProgressionUpdated(res.lifetime_xp);
       }
       await loadData(targetUserId);
@@ -142,16 +160,18 @@ export function DeveloperPanel({
     }
     setMsg(null);
     try {
-      const res = await devRemoveXp(targetUserId, amount, xpReason || 'Admin XP adjustment', true);
+      const res = sandboxMode
+        ? sandboxRemoveXp(amount, xpReason || 'Dev sandbox adjustment', localXp)
+        : await devRemoveXp(targetUserId, amount, xpReason || 'Admin XP adjustment', true);
       setMsg({
         kind: 'ok',
         text: t(
           uiLang,
-          `Adjusted XP by -${amount.toLocaleString(localeCode)} (server lifetime XP: ${res.lifetime_xp.toLocaleString(localeCode)}).`,
-          `XP -${amount.toLocaleString(localeCode)} olarak düzeltildi (sunucu toplam XP: ${res.lifetime_xp.toLocaleString(localeCode)}).`,
+          `Adjusted XP by -${amount.toLocaleString(localeCode)} (lifetime XP: ${res.lifetime_xp.toLocaleString(localeCode)}).`,
+          `XP -${amount.toLocaleString(localeCode)} olarak düzeltildi (toplam XP: ${res.lifetime_xp.toLocaleString(localeCode)}).`,
         ),
       });
-      if (res.user_id === currentUserId) {
+      if (sandboxMode || res.user_id === currentUserId) {
         onSelfProgressionUpdated(res.lifetime_xp);
       }
       await loadData(targetUserId);
@@ -168,7 +188,9 @@ export function DeveloperPanel({
     setMsg(null);
     try {
       const allIds = REWARD_ROAD_MILESTONES.map((m) => m.id);
-      const res = await redeemMaxXpDeveloperCode(maxXpInput.trim(), allIds);
+      const res = sandboxMode
+        ? sandboxRedeemMaxXp(maxXpInput.trim(), allIds)
+        : await redeemMaxXpDeveloperCode(maxXpInput.trim(), allIds);
       setMaxXpInput('');
       onSelfProgressionUpdated(res.lifetime_xp, res.manual_reward_unlocks);
       setMsg({
@@ -188,16 +210,19 @@ export function DeveloperPanel({
   const handleManageMaxXp = async (enabled: boolean) => {
     setMsg(null);
     try {
-      const res = await devManageMaxXpCode({
-        enabled,
-        maxXp: Math.max(10000, Number(maxXpTargetValue) || 10000),
-        newCode: rotateMaxXpCode.trim() || undefined,
-      });
+      const targetMax = Math.max(10000, Number(maxXpTargetValue) || 10000);
+      const res = sandboxMode
+        ? sandboxManageMaxXp(enabled, targetMax, rotateMaxXpCode.trim() || undefined)
+        : await devManageMaxXpCode({
+            enabled,
+            maxXp: targetMax,
+            newCode: rotateMaxXpCode.trim() || undefined,
+          });
       setRotateMaxXpCode('');
       setMsg({
         kind: 'ok',
         text: res.rotated
-          ? t(uiLang, 'MAX XP developer code updated & secret hash rotated on server.', 'MAX XP geliştirici kodu güncellendi ve gizli özet sunucuda yenilendi.')
+          ? t(uiLang, 'MAX XP developer code updated & rotated.', 'MAX XP geliştirici kodu güncellendi ve yenilendi.')
           : t(
               uiLang,
               `MAX XP code is now ${res.enabled ? 'ENABLED' : 'DISABLED'} (${res.max_xp.toLocaleString(localeCode)} XP).`,
@@ -214,12 +239,14 @@ export function DeveloperPanel({
     if (!selectedRewardId) return;
     setMsg(null);
     try {
-      const res = await devUnlockReward(targetUserId, selectedRewardId, rewardReason || 'Admin unlock');
+      const res = sandboxMode
+        ? sandboxUnlockReward(selectedRewardId, rewardReason || 'Dev sandbox unlock')
+        : await devUnlockReward(targetUserId, selectedRewardId, rewardReason || 'Admin unlock');
       setMsg({
         kind: 'ok',
         text: t(uiLang, `Unlocked reward ${selectedRewardId}.`, `${selectedRewardId} ödülü açıldı.`),
       });
-      if (res.user_id === currentUserId) {
+      if (sandboxMode || res.user_id === currentUserId) {
         onSelfProgressionUpdated(null, res.manual_reward_unlocks);
       }
       await loadData(targetUserId);
@@ -237,13 +264,16 @@ export function DeveloperPanel({
     setMsg(null);
     setGeneratedCode(null);
     try {
-      const created = await devCreateRedeemCode({
+      const payload = {
         customCode: customCode.trim() || undefined,
         xpReward: xpVal,
         maxUses: maxUsesVal,
         expiresAt: expiresIso,
         singleUsePerUser: codeSinglePerUser,
-      });
+      };
+      const created = sandboxMode
+        ? sandboxCreateCode(payload)
+        : await devCreateRedeemCode(payload);
       setGeneratedCode(created.code);
       setCustomCode('');
       setMsg({
@@ -264,14 +294,16 @@ export function DeveloperPanel({
     if (!editingCode) return;
     setMsg(null);
     try {
-      await devUpdateRedeemCode({
+      const payload = {
         codeId: editingCode.id,
         xpReward: Number(editXp) > 0 ? Math.round(Number(editXp)) : undefined,
         maxUses: editMaxUses.trim() === '' ? null : Math.max(1, Math.round(Number(editMaxUses))),
         clearMaxUses: editMaxUses.trim() === '',
         expiresAt: editExpires ? new Date(editExpires).toISOString() : null,
         clearExpiresAt: editExpires === '',
-      });
+      };
+      if (sandboxMode) sandboxUpdateCode(payload);
+      else await devUpdateRedeemCode(payload);
       setEditingCode(null);
       setMsg({ kind: 'ok', text: t(uiLang, 'Redeem code updated.', 'Ödül kodu güncellendi.') });
       await loadData(targetUserId);
@@ -305,27 +337,56 @@ export function DeveloperPanel({
               <Terminal className="h-5 w-5" aria-hidden="true" />
             </span>
             <div>
-              <h2 className="font-display text-lg font-black">
+              <h2 className="flex flex-wrap items-center gap-2 font-display text-lg font-black">
                 {t(uiLang, 'Developer Panel', 'Geliştirici Paneli')}
+                {sandboxMode && (
+                  <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                    {t(uiLang, 'Isolated Dev Sandbox', 'İzole Geliştirme Test Modu')}
+                  </span>
+                )}
               </h2>
               <p className="text-xs opacity-75">
-                {t(
-                  uiLang,
-                  'Server-verified administrative console. Every privileged operation is logged.',
-                  'Sunucu yetkili yönetim konsolu. Tüm yetkili işlemler denetim günlüğüne kaydedilir.',
-                )}
+                {sandboxMode
+                  ? t(
+                      uiLang,
+                      'Temporary dev-only sandbox (disabled in production). Uses isolated local mock data; production backend & RLS are untouched. Sandbox MAX XP code: DEV-MAX-XP.',
+                      'Geçici geliştirme test ortamı (üretimde kapalı). İzole yerel test verisi kullanır; üretim veritabanına ve RLS kurallarına dokunmaz. Test MAX XP kodu: DEV-MAX-XP.',
+                    )
+                  : t(
+                      uiLang,
+                      'Server-verified administrative console. Every privileged operation is logged.',
+                      'Sunucu yetkili yönetim konsolu. Tüm yetkili işlemler denetim günlüğüne kaydedilir.',
+                    )}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadData(targetUserId)}
-            disabled={loading}
-            className="va-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-extrabold cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-            {t(uiLang, 'Refresh', 'Yenile')}
-          </button>
+          <div className="flex items-center gap-2">
+            {sandboxMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  resetDevSandbox();
+                  void loadData(targetUserId);
+                  setMsg({
+                    kind: 'ok',
+                    text: t(uiLang, 'Isolated dev sandbox reset to initial sample data.', 'Test ortamı varsayılan örneklere sıfırlandı.'),
+                  });
+                }}
+                className="va-btn-secondary px-3 py-1.5 text-xs font-extrabold cursor-pointer"
+              >
+                {t(uiLang, 'Reset Sandbox', 'Test Verisini Sıfırla')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadData(targetUserId)}
+              disabled={loading}
+              className="va-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-extrabold cursor-pointer"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {t(uiLang, 'Refresh', 'Yenile')}
+            </button>
+          </div>
         </div>
 
         {msg && (
@@ -763,7 +824,8 @@ export function DeveloperPanel({
                         <button
                           type="button"
                           onClick={async () => {
-                            await devUpdateRedeemCode({ codeId: c.id, active: !c.active });
+                            if (sandboxMode) sandboxUpdateCode({ codeId: c.id, active: !c.active });
+                            else await devUpdateRedeemCode({ codeId: c.id, active: !c.active });
                             await loadData(targetUserId);
                           }}
                           className={`inline-flex items-center gap-1 font-bold hover:underline cursor-pointer ${

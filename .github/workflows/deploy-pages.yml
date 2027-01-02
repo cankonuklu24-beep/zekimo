@@ -38,6 +38,7 @@ jobs:
           VITE_DONATE_URL: ${{ vars.VITE_DONATE_URL }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_ENABLE_DEV_OVERRIDE: ${{ env.SITE_DOMAIN && 'false' || vars.VITE_ENABLE_DEV_OVERRIDE || 'false' }}
 
       - name: Publish to the gh-pages branch
         env:
