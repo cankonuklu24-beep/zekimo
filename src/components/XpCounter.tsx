@@ -15,6 +15,7 @@ interface XpCounterProps {
   nextReward?: NextRewardMilestoneInfo | null;
   unseenRewardCount?: number;
   variant: 'sidebar' | 'compact' | 'dashboard';
+  collapsed?: boolean;
   onClick: () => void;
   hasNewUnlock?: boolean;
 }
@@ -78,6 +79,7 @@ export function XpCounter({
   nextReward = null,
   unseenRewardCount = 0,
   variant,
+  collapsed = false,
   onClick,
   hasNewUnlock = false,
 }: XpCounterProps) {
@@ -157,9 +159,9 @@ export function XpCounter({
         type="button"
         onClick={onClick}
         title={t(uiLang, `${xp} XP · Reward Road`, `${xp} XP · Ödül Yolu`)}
-        className={`va-subcard va-xp-widget group relative mb-3 flex w-full flex-col items-center p-2 text-left transition-all lg:items-stretch lg:p-3 cursor-pointer ${
-          pulsing ? 'zekimo-xp-pulse' : ''
-        }`}
+        className={`va-subcard va-xp-widget group relative mb-3 flex w-full flex-col items-center p-2 text-left transition-all cursor-pointer ${
+          collapsed ? '' : 'lg:items-stretch lg:p-3'
+        } ${pulsing ? 'zekimo-xp-pulse' : ''}`}
       >
         {unseenRewardCount > 0 && (
           <span
@@ -173,7 +175,7 @@ export function XpCounter({
             {badgeText}
           </span>
         )}
-        <div className="flex w-full items-center justify-center gap-2.5 lg:justify-between">
+        <div className={`flex w-full items-center justify-center gap-2.5 ${collapsed ? '' : 'lg:justify-between'}`}>
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="va-xp-badge relative flex h-9 w-9 shrink-0 items-center justify-center">
               <Zap className="h-4 w-4" fill="currentColor" strokeWidth={2.5} aria-hidden="true" />
@@ -184,49 +186,55 @@ export function XpCounter({
                 />
               )}
             </span>
-            <div className="hidden min-w-0 lg:block">
-              <span className="va-xp-label block text-[11px] font-extrabold uppercase tracking-wider">
-                {t(uiLang, 'Lvl', 'Sv')} {level} · XP
-              </span>
-              <span className="va-xp-value block text-lg font-black leading-tight tabular-nums">
-                {formattedXp}
-              </span>
-            </div>
+            {!collapsed && (
+              <div className="hidden min-w-0 lg:block">
+                <span className="va-xp-label block text-[11px] font-extrabold uppercase tracking-wider">
+                  {t(uiLang, 'Lvl', 'Sv')} {level} · XP
+                </span>
+                <span className="va-xp-value block text-lg font-black leading-tight tabular-nums">
+                  {formattedXp}
+                </span>
+              </div>
+            )}
           </div>
-          <ChevronRight
-            className="hidden h-4 w-4 shrink-0 opacity-50 transition-transform group-hover:translate-x-0.5 lg:block"
-            strokeWidth={2.5}
-            aria-hidden="true"
-          />
+          {!collapsed && (
+            <ChevronRight
+              className="hidden h-4 w-4 shrink-0 opacity-50 transition-transform group-hover:translate-x-0.5 lg:block"
+              strokeWidth={2.5}
+              aria-hidden="true"
+            />
+          )}
         </div>
 
-        {/* Tablet compact XP label under icon */}
-        <span className="va-xp-label mt-1 text-[11px] font-black tabular-nums lg:hidden">
+        {/* Compact XP label under icon (always shown on tablet or collapsed sidebar) */}
+        <span className={`va-xp-label mt-1 text-[11px] font-black tabular-nums ${collapsed ? '' : 'lg:hidden'}`}>
           {formattedXp}
         </span>
 
         {/* Desktop mini progression toward next Reward Road milestone */}
-        {nextLabel ? (
-          <div className="mt-2.5 hidden w-full space-y-1 lg:block">
-            <div className="flex items-center justify-between text-[11px] font-bold opacity-75">
-              <span className="flex items-center gap-1 truncate">
-                <Sparkles className="va-xp-spark h-3 w-3 shrink-0" aria-hidden="true" />
-                {nextLabel}
-              </span>
-              <span className="shrink-0 tabular-nums">{nextPct}%</span>
+        {!collapsed && (
+          nextLabel ? (
+            <div className="mt-2.5 hidden w-full space-y-1 lg:block">
+              <div className="flex items-center justify-between text-[11px] font-bold opacity-75">
+                <span className="flex items-center gap-1 truncate">
+                  <Sparkles className="va-xp-spark h-3 w-3 shrink-0" aria-hidden="true" />
+                  {nextLabel}
+                </span>
+                <span className="shrink-0 tabular-nums">{nextPct}%</span>
+              </div>
+              <div className="va-xp-track h-1.5 w-full overflow-hidden">
+                <div
+                  className="va-xp-fill zekimo-shimmer-bar h-full transition-[width] duration-500"
+                  style={{ width: `${Math.max(nextPct, 4)}%` }}
+                />
+              </div>
             </div>
-            <div className="va-xp-track h-1.5 w-full overflow-hidden">
-              <div
-                className="va-xp-fill zekimo-shimmer-bar h-full transition-[width] duration-500"
-                style={{ width: `${Math.max(nextPct, 4)}%` }}
-              />
+          ) : (
+            <div className="va-xp-label mt-2 hidden items-center gap-1 text-[11px] font-bold lg:flex">
+              <Sparkles className="h-3 w-3" aria-hidden="true" />
+              {t(uiLang, 'Reward Road complete', 'Ödül Yolu tamamlandı')}
             </div>
-          </div>
-        ) : (
-          <div className="va-xp-label mt-2 hidden items-center gap-1 text-[11px] font-bold lg:flex">
-            <Sparkles className="h-3 w-3" aria-hidden="true" />
-            {t(uiLang, 'Reward Road complete', 'Ödül Yolu tamamlandı')}
-          </div>
+          )
         )}
 
         <AnimatePresence>

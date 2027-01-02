@@ -38,7 +38,7 @@ import {
   type VisualThemeId,
 } from '../lib/customization';
 import { useThemeCustomization } from '../context/ThemeContext';
-import { setPref, usePrefs } from '../lib/prefs';
+import { setImmersiveMode, setPref, usePrefs } from '../lib/prefs';
 import { isThemeUnlocked } from '../lib/themeStore';
 import { AVATAR_CATALOG, getWallpapersForTheme } from '../lib/cosmetics';
 import { getXpRequirementForAvatar, getXpRequirementForWallpaper } from '../lib/rewardRoad';
@@ -47,6 +47,11 @@ import {
   translateProgressionError,
   type CodeRedemptionRecord,
 } from '../lib/progressionApi';
+import {
+  isDevOverrideEnvironment,
+  loadDevModeOverride,
+  saveDevModeOverride,
+} from '../lib/devOverride';
 import { ThemeMiniPreview } from './ThemePreview';
 import { RedeemCodePanel } from './RedeemCodePanel';
 import { DeveloperPanel } from './DeveloperPanel';
@@ -157,6 +162,15 @@ export function SettingsView({
   const [devBusy, setDevBusy] = useState(false);
   const [devStatus, setDevStatus] = useState<{ kind: 'ok' | 'err'; msg: string } | null>(null);
   const [devPanelOpen, setDevPanelOpen] = useState(false);
+  const devOverrideAllowed = isDevOverrideEnvironment();
+  const [devOverrideOn, setDevOverrideOn] = useState<boolean>(() => loadDevModeOverride());
+
+  const handleToggleDevOverride = () => {
+    if (!devOverrideAllowed) return;
+    const next = saveDevModeOverride(!devOverrideOn);
+    setDevOverrideOn(next);
+    if (next) setDevPanelOpen(true);
+  };
 
   const handleActivateDeveloper = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -666,6 +680,8 @@ export function SettingsView({
         <RedeemCodePanel
           uiLang={uiLang}
           signedIn={signedIn}
+          devSandboxMode={devOverrideAllowed && devOverrideOn && !signedIn}
+          currentXp={xpTotal}
           redemptions={redemptions}
           onRequestSignIn={onOpenAccount}
           onXpAwarded={onRedeemXpAwarded}
@@ -673,15 +689,62 @@ export function SettingsView({
         />
       )}
 
-      {/* Dedicated Developer Panel (shown when server-verified developer toggles it open) */}
-      {isDeveloper && serverUserId && devPanelOpen && onDevSelfProgressionUpdated && (
-        <DeveloperPanel
-          uiLang={uiLang}
-          currentUserId={serverUserId}
-          localXp={xpTotal}
-          onSelfProgressionUpdated={onDevSelfProgressionUpdated}
-        />
+      {/* Temporary Development-Only Developer Mode Switch (strictly disabled in production builds) */}
+      {devOverrideAllowed && (
+        <section aria-labelledby="settings-dev-override-heading" className="va-card border-amber-400/45 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Terminal className="h-4 w-4 text-amber-500" aria-hidden="true" />
+                <h2 id="settings-dev-override-heading" className="font-display text-base font-extrabold">
+                  {t(uiLang, 'Developer Mode', 'Geliştirici Modu')}
+                </h2>
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                  {t(uiLang, 'Dev Only', 'Yalnızca Geliştirme')}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                {t(
+                  uiLang,
+                  'Temporary development testing switch (disabled by default in production). Enables isolated sandbox access to the Developer Panel & Redeem Codes while sign-in is unavailable.',
+                  'Geçici geliştirme testi anahtarı (üretim derlemelerinde varsayılan kapalı). Giriş yapılamıyorken Geliştirici Paneli ve Kod Kullanmayı izole test verisiyle açar.',
+                )}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={devOverrideOn}
+              aria-label={t(uiLang, 'Toggle Developer Mode', 'Geliştirici Modunu aç/kapat')}
+              onClick={handleToggleDevOverride}
+              className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                devOverrideOn
+                  ? 'va-btn-primary border-transparent'
+                  : 'border-slate-300 bg-slate-200 dark:border-slate-600 dark:bg-slate-700'
+              }`}
+            >
+              <span
+                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                  devOverrideOn ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+        </section>
       )}
+
+      {/* Dedicated Developer Panel (server-verified developer OR explicitly enabled dev-only sandbox) */}
+      {((isDeveloper && serverUserId && devPanelOpen) || (devOverrideAllowed && devOverrideOn)) &&
+        onDevSelfProgressionUpdated && (
+          <DeveloperPanel
+            uiLang={uiLang}
+            currentUserId={serverUserId ?? 'dev-sandbox-user'}
+            localXp={xpTotal}
+            sandboxMode={!isDeveloper || !serverUserId}
+            onSelfProgressionUpdated={onDevSelfProgressionUpdated}
+          />
+        )}
 
       {/* Course pictures + menu icons */}
       {/* Everything beyond the theme is folded away so the page stays calm */}
@@ -785,7 +848,7 @@ export function SettingsView({
                   type="button"
                   role="radio"
                   aria-checked={active}
-                  onClick={() => setPref('immersiveMode', opt.value)}
+                  onClick={() => setImmersiveMode(opt.value)}
                   className={`px-3 py-1.5 text-xs font-bold va-radius-xs cursor-pointer ${
                     active ? 'va-accent-bg' : 'text-slate-600 dark:text-slate-300'
                   }`}
@@ -796,6 +859,52 @@ export function SettingsView({
             })}
           </div>
         </div>
+
+        {/* Independent Compact Navigation Sidebar setting — revealed when Immersive Mode is ON */}
+        {prefs.immersiveMode && (
+          <div className="flex flex-col gap-2 border-t border-slate-200/60 pl-3 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-700/60">
+            <div>
+              <div className="text-sm font-bold">
+                {t(uiLang, 'Compact Navigation Sidebar', 'Kompakt Gezinme Çubuğu')}
+              </div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                {t(
+                  uiLang,
+                  'Collapse the left navigation sidebar into an icon-only rail. Turn off to keep full labels while staying in Immersive Mode.',
+                  'Sol gezinme çubuğunu yalnızca simge moduna daraltır. Odak Modunda kalarak tam etiketleri görmek için kapatabilirsin.',
+                )}
+              </div>
+            </div>
+            <div
+              className="va-inset inline-flex w-fit p-1"
+              role="radiogroup"
+              aria-label={t(uiLang, 'Compact Navigation Sidebar', 'Kompakt Gezinme Çubuğu')}
+            >
+              {(
+                [
+                  { value: true, label: t(uiLang, 'On', 'Açık') },
+                  { value: false, label: t(uiLang, 'Off', 'Kapalı') },
+                ] as const
+              ).map((opt) => {
+                const active = prefs.compactSidebar === opt.value;
+                return (
+                  <button
+                    key={String(opt.value)}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setPref('compactSidebar', opt.value)}
+                    className={`px-3 py-1.5 text-xs font-bold va-radius-xs cursor-pointer ${
+                      active ? 'va-accent-bg' : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Christmas Snowfall Effect */}
         <div className="flex flex-col gap-2 border-t border-slate-200/60 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-700/60">

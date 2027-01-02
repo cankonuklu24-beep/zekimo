@@ -433,5 +433,8 @@
  "Balance Layout": "Équilibrer la grille",
  "Auto-balance": "Équilibrer",
  "My position": "Ma position",
- "Full Road": "Parcours complet"
+ "Full Road": "Parcours complet",
+ "Compact Navigation Sidebar": "Barre latérale compacte",
+ "Dev Only": "Développement uniquement",
+ "Reset Sandbox": "Réinitialiser le bac à sable"
 }
