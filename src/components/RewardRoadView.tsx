@@ -87,11 +87,11 @@ type PreviewWallpaperState =
   | { kind: 'custom'; url: string; name: string };
 
 /**
- * Non-Fullscreen, Top-Anchored Reward Road & Owned Collection Hub.
- * - Renders cleanly inside the standard application shell with navigation always visible.
- * - Compact vertical footprint anchored toward the top of the viewport.
+ * Full-Viewport Reward Road & Owned Collection Hub (With Always-Visible Navigation).
+ * - Fills 100% of the available main workspace width and height inside the standard app shell
+ *   while keeping both the standard sidebar and the Immersive floating menu bar unobstructed.
  * - 5 clear tabs:
- *   1. Full Road  — Horizontal XP progression roadmap with persistent scroll/milestone memory.
+ *   1. Full Road  — Expansive horizontal XP roadmap with normalized mouse-wheel scroll & position memory.
  *   2. Themes     — Theme showcase & activation grid.
  *   3. Wallpapers — Owned wallpapers grid (+ custom uploaded wallpaper) with direct Preview/Apply.
  *   4. Avatars    — Owned avatars grid with direct Equip / Use as Profile Picture.
@@ -136,6 +136,7 @@ export function RewardRoadView({
   const [showHistory, setShowHistory] = useState(false);
   const [previewWallpaper, setPreviewWallpaper] = useState<PreviewWallpaperState | null>(null);
 
+  const roadSectionRef = useRef<HTMLElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
   const saveTimerRef = useRef<number | null>(null);
@@ -280,6 +281,48 @@ export function RewardRoadView({
     return () => window.cancelAnimationFrame(raf);
   }, [tab, profile.id, nextReward?.milestone.id, centerMilestoneInTrack]);
 
+  const scheduleSavePosition = useCallback(() => {
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      persistCurrentPosition();
+    }, 100);
+  }, [persistCurrentPosition]);
+
+  // Scoped non-passive horizontal mouse-wheel scrolling strictly on the Full Road stage
+  useEffect(() => {
+    if (tab !== 'full-road') return;
+    const host = roadSectionRef.current;
+    const el = trackRef.current;
+    if (!host || !el) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth + 2) return;
+
+      // Preserve native horizontal scrolling (trackpad two-finger swipe or horizontal wheel)
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        return;
+      }
+      if (e.deltaY === 0) return;
+
+      // Normalize deltaMode across browsers (pixel / line / page)
+      let delta = e.deltaY;
+      if (e.deltaMode === 1) {
+        delta *= 36;
+      } else if (e.deltaMode === 2) {
+        delta *= el.clientWidth * 0.85;
+      }
+
+      e.preventDefault();
+      el.scrollLeft += delta;
+      scheduleSavePosition();
+    };
+
+    host.addEventListener('wheel', handleWheel, { passive: false });
+    return () => {
+      host.removeEventListener('wheel', handleWheel);
+    };
+  }, [tab, scheduleSavePosition]);
+
   // Flush saved position cleanly on unmount
   useEffect(() => {
     return () => {
@@ -297,10 +340,7 @@ export function RewardRoadView({
   };
 
   const handleTrackScroll = () => {
-    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = window.setTimeout(() => {
-      persistCurrentPosition();
-    }, 100);
+    scheduleSavePosition();
   };
 
   const handleTrackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -496,9 +536,9 @@ export function RewardRoadView({
   ];
 
   return (
-    <div className="space-y-3">
-      {/* Compact Top-Anchored Progression Header */}
-      <header className="va-card relative flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5">
+    <div data-testid="reward-road-shell" className="flex min-h-0 flex-1 flex-col gap-3">
+      {/* Progression Header */}
+      <header className="va-card relative flex shrink-0 flex-wrap items-center justify-between gap-2.5 px-4 py-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="va-xp-badge flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
             <Zap className="h-4 w-4" fill="currentColor" aria-hidden="true" />
@@ -580,7 +620,7 @@ export function RewardRoadView({
       <div
         role="tablist"
         aria-label={t(uiLang, 'Reward Road sections', 'Ödül Yolu bölümleri')}
-        className="flex flex-wrap items-center justify-between gap-2"
+        className="flex shrink-0 flex-wrap items-center justify-between gap-2"
       >
         <div className="flex flex-wrap items-center gap-1.5">
           {tabs.map((item) => {
@@ -680,20 +720,21 @@ export function RewardRoadView({
         </section>
       )}
 
-      {/* TAB 1: FULL ROAD — Compact Top-Anchored Horizontal Progression Track */}
+      {/* TAB 1: FULL ROAD — Expansive Full-Viewport Horizontal Progression Track */}
       {tab === 'full-road' && (
         <section
+          ref={roadSectionRef}
           data-testid="reward-road-full-track"
-          className="va-card relative overflow-hidden p-3.5 sm:p-4"
+          className="va-card relative flex min-h-0 flex-1 flex-col justify-between overflow-hidden p-4 sm:p-6"
         >
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -right-20 -top-20 h-60 w-60 rounded-full opacity-12 blur-3xl"
+            className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full opacity-14 blur-3xl"
             style={{ background: 'radial-gradient(circle, var(--va-accent), transparent 70%)' }}
           />
 
-          {/* Compact Road Controls Row */}
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 pb-1">
+          {/* Road Controls Row */}
+          <div className="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold opacity-70 tabular-nums">
               {unlockedMilestoneIds.length} / {REWARD_ROAD_MILESTONES.length}{' '}
               {t(uiLang, 'milestones unlocked', 'ödül açıldı')}
@@ -703,7 +744,7 @@ export function RewardRoadView({
               <button
                 type="button"
                 onClick={jumpToBeginning}
-                className="va-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs font-extrabold cursor-pointer"
+                className="va-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-extrabold cursor-pointer"
                 title={t(uiLang, 'Return to start of road', 'Yolun başına dön')}
               >
                 <SkipBack className="h-3.5 w-3.5" aria-hidden="true" />
@@ -712,270 +753,265 @@ export function RewardRoadView({
               <button
                 type="button"
                 onClick={jumpToCurrentProgression}
-                className="va-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-extrabold cursor-pointer"
+                className="va-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-extrabold cursor-pointer"
               >
                 <Compass className="h-3.5 w-3.5 va-accent-text" aria-hidden="true" />
                 {t(uiLang, 'My position', 'Konumuma git')}
               </button>
               <button
                 type="button"
-                onClick={() => scrollTrackBy(-320)}
+                onClick={() => scrollTrackBy(-340)}
                 aria-label={t(uiLang, 'Scroll left', 'Sola kaydır')}
-                className="va-btn-secondary flex h-7 w-7 items-center justify-center cursor-pointer"
+                className="va-btn-secondary flex h-8 w-8 items-center justify-center cursor-pointer"
               >
                 <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               </button>
               <button
                 type="button"
-                onClick={() => scrollTrackBy(320)}
+                onClick={() => scrollTrackBy(340)}
                 aria-label={t(uiLang, 'Scroll right', 'Sağa kaydır')}
-                className="va-btn-secondary flex h-7 w-7 items-center justify-center cursor-pointer"
+                className="va-btn-secondary flex h-8 w-8 items-center justify-center cursor-pointer"
               >
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           </div>
 
-          {/* Horizontal Scrollable Milestone Track (compact vertical footprint) */}
-          <div
-            ref={trackRef}
-            onScroll={handleTrackScroll}
-            onPointerDown={handleTrackPointerDown}
-            onPointerMove={handleTrackPointerMove}
-            onPointerUp={handleTrackPointerEnd}
-            onPointerCancel={handleTrackPointerEnd}
-            onWheel={(e) => {
-              if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && trackRef.current) {
-                const el = trackRef.current;
-                if (el.scrollWidth > el.clientWidth + 4) {
-                  el.scrollLeft += e.deltaY;
-                }
-              }
-            }}
-            className="va-road-scroll relative -mx-1 overflow-x-auto px-2 pb-3 pt-2 snap-x snap-mandatory select-none"
-          >
-            <div className="relative inline-flex min-w-full items-stretch gap-4 px-2 pb-1 pt-11">
-              {/* Continuous Connected XP Rail */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute left-10 right-10 top-[21px] h-2 overflow-hidden rounded-full"
-                style={{ backgroundColor: 'color-mix(in srgb, currentColor 14%, transparent)' }}
-              >
+          {/* Vertically Centered Expansive Horizontal Milestone Track */}
+          <div className="relative z-10 my-auto flex flex-col justify-center py-3">
+            <div
+              ref={trackRef}
+              data-testid="reward-road-scroll-container"
+              onScroll={handleTrackScroll}
+              onPointerDown={handleTrackPointerDown}
+              onPointerMove={handleTrackPointerMove}
+              onPointerUp={handleTrackPointerEnd}
+              onPointerCancel={handleTrackPointerEnd}
+              className="va-road-scroll relative -mx-1 overflow-x-auto px-3 pb-4 pt-3 select-none"
+            >
+              <div className="relative inline-flex min-w-full items-stretch gap-5 px-3 pb-2 pt-14">
+                {/* Continuous Connected XP Rail */}
                 <div
-                  className="va-xp-fill zekimo-shimmer-bar h-full rounded-full transition-[width] duration-500"
-                  style={{ width: `${railFillPct}%` }}
-                />
-              </div>
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-12 right-12 top-[26px] h-2.5 overflow-hidden rounded-full"
+                  style={{ backgroundColor: 'color-mix(in srgb, currentColor 14%, transparent)' }}
+                >
+                  <div
+                    className="va-xp-fill zekimo-shimmer-bar h-full rounded-full transition-[width] duration-500"
+                    style={{ width: `${railFillPct}%` }}
+                  />
+                </div>
 
-              {REWARD_ROAD_MILESTONES.map((m, idx) => {
-                const unlocked = unlockedMilestoneIds.includes(m.id);
-                const claimed = claimedMilestoneIds.includes(m.id);
-                const isPendingClaim = unlocked && !claimed;
-                const isNextTarget = nextReward?.milestone.id === m.id;
-                const isThemeMilestone = m.category === 'theme';
-                const xpNeeded = Math.max(0, m.xpRequired - profile.xp_total);
-                const pct =
-                  m.xpRequired <= 0
-                    ? 100
-                    : Math.min(100, Math.round((profile.xp_total / m.xpRequired) * 100));
-                const isActiveEquipped =
-                  (m.category === 'theme' && m.themeId === settings.visualTheme) ||
-                  (m.category === 'wallpaper' &&
-                    m.wallpaperId === settings.themeWallpaperId &&
-                    settings.backgroundPreset !== 'custom-upload') ||
-                  (m.category === 'avatar-pack' &&
-                    Boolean(m.avatarIds?.includes(selectedAvatarId ?? ''))) ||
-                  (m.category === 'widget' &&
-                    Boolean(m.widgetId && activeDashboardWidgets.includes(m.widgetId)));
+                {REWARD_ROAD_MILESTONES.map((m, idx) => {
+                  const unlocked = unlockedMilestoneIds.includes(m.id);
+                  const claimed = claimedMilestoneIds.includes(m.id);
+                  const isPendingClaim = unlocked && !claimed;
+                  const isNextTarget = nextReward?.milestone.id === m.id;
+                  const isThemeMilestone = m.category === 'theme';
+                  const xpNeeded = Math.max(0, m.xpRequired - profile.xp_total);
+                  const pct =
+                    m.xpRequired <= 0
+                      ? 100
+                      : Math.min(100, Math.round((profile.xp_total / m.xpRequired) * 100));
+                  const isActiveEquipped =
+                    (m.category === 'theme' && m.themeId === settings.visualTheme) ||
+                    (m.category === 'wallpaper' &&
+                      m.wallpaperId === settings.themeWallpaperId &&
+                      settings.backgroundPreset !== 'custom-upload') ||
+                    (m.category === 'avatar-pack' &&
+                      Boolean(m.avatarIds?.includes(selectedAvatarId ?? ''))) ||
+                    (m.category === 'widget' &&
+                      Boolean(m.widgetId && activeDashboardWidgets.includes(m.widgetId)));
 
-                const categoryLabel =
-                  m.category === 'theme'
-                    ? t(uiLang, 'Theme Milestone', 'Ana Tema')
-                    : m.category === 'wallpaper'
-                      ? t(uiLang, 'Wallpaper', 'Duvar Kağıdı')
-                      : m.category === 'avatar-pack'
-                        ? t(uiLang, 'Avatar Pack', 'Avatar Paketi')
-                        : t(uiLang, 'Universal Widget', 'Evrensel Widget');
+                  const categoryLabel =
+                    m.category === 'theme'
+                      ? t(uiLang, 'Theme Milestone', 'Ana Tema')
+                      : m.category === 'wallpaper'
+                        ? t(uiLang, 'Wallpaper', 'Duvar Kağıdı')
+                        : m.category === 'avatar-pack'
+                          ? t(uiLang, 'Avatar Pack', 'Avatar Paketi')
+                          : t(uiLang, 'Universal Widget', 'Evrensel Widget');
 
-                return (
-                  <article
-                    key={m.id}
-                    ref={(node) => {
-                      cardRefs.current[m.id] = node;
-                    }}
-                    className="relative flex w-[232px] shrink-0 snap-center flex-col sm:w-[252px]"
-                  >
-                    {/* Milestone Node Seated on Rail */}
-                    <div className="absolute -top-11 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center">
-                      <span
-                        className={`flex items-center justify-center rounded-full border-2 font-mono text-[10px] font-black shadow-sm transition-transform ${
-                          isThemeMilestone ? 'h-8 min-w-[76px] px-2.5' : 'h-7 min-w-[64px] px-2'
-                        } ${
-                          unlocked
-                            ? 'border-white bg-emerald-500 text-white dark:border-slate-900'
+                  return (
+                    <article
+                      key={m.id}
+                      ref={(node) => {
+                        cardRefs.current[m.id] = node;
+                      }}
+                      className="relative flex w-[264px] shrink-0 flex-col sm:w-[292px]"
+                    >
+                      {/* Milestone Node Seated on Rail */}
+                      <div className="absolute -top-14 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center">
+                        <span
+                          className={`flex items-center justify-center rounded-full border-2 font-mono text-[11px] font-black shadow-md transition-transform ${
+                            isThemeMilestone ? 'h-10 min-w-[84px] px-3' : 'h-8 min-w-[70px] px-2.5'
+                          } ${
+                            unlocked
+                              ? 'border-white bg-emerald-500 text-white dark:border-slate-900'
+                              : isNextTarget
+                                ? 'border-white va-accent-bg scale-110 dark:border-slate-900'
+                                : 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                          }`}
+                        >
+                          {unlocked ? (
+                            <span className="inline-flex items-center gap-1">
+                              <Check className="h-3.5 w-3.5" strokeWidth={3.5} aria-hidden="true" />
+                              {m.xpRequired === 0
+                                ? '0 XP'
+                                : m.xpRequired.toLocaleString(localeCode)}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1">
+                              <Lock className="h-3 w-3" aria-hidden="true" />
+                              {m.xpRequired.toLocaleString(localeCode)}
+                            </span>
+                          )}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="h-4 w-0.5"
+                          style={{
+                            backgroundColor: unlocked
+                              ? '#10b981'
+                              : isNextTarget
+                                ? 'var(--va-accent)'
+                                : 'color-mix(in srgb, currentColor 24%, transparent)',
+                          }}
+                        />
+                      </div>
+
+                      {/* Spacious Reward Card */}
+                      <motion.div
+                        initial={effectiveAnimations ? { opacity: 0, y: 10 } : false}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.2, delay: Math.min(idx * 0.015, 0.16) }}
+                        className={`va-subcard flex h-full flex-col justify-between gap-3 p-4 transition-all ${
+                          isPendingClaim
+                            ? 'ring-2 ring-[var(--va-accent)] shadow-xl'
                             : isNextTarget
-                              ? 'border-white va-accent-bg scale-105 dark:border-slate-900'
-                              : 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                              ? 'va-selected-ring shadow-lg'
+                              : isThemeMilestone && unlocked
+                                ? 'border-emerald-500/45 shadow-md'
+                                : !unlocked
+                                  ? 'opacity-85'
+                                  : ''
                         }`}
                       >
-                        {unlocked ? (
-                          <span className="inline-flex items-center gap-1">
-                            <Check className="h-3 w-3" strokeWidth={3.5} aria-hidden="true" />
-                            {m.xpRequired === 0
-                              ? '0 XP'
-                              : m.xpRequired.toLocaleString(localeCode)}
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1">
-                            <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-                            {m.xpRequired.toLocaleString(localeCode)}
-                          </span>
-                        )}
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className="h-3 w-0.5"
-                        style={{
-                          backgroundColor: unlocked
-                            ? '#10b981'
-                            : isNextTarget
-                              ? 'var(--va-accent)'
-                              : 'color-mix(in srgb, currentColor 24%, transparent)',
-                        }}
-                      />
-                    </div>
-
-                    {/* Compact Reward Card */}
-                    <motion.div
-                      initial={effectiveAnimations ? { opacity: 0, y: 8 } : false}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.18, delay: Math.min(idx * 0.015, 0.15) }}
-                      className={`va-subcard flex h-full flex-col justify-between gap-2.5 p-3 transition-all ${
-                        isPendingClaim
-                          ? 'ring-2 ring-[var(--va-accent)] shadow-lg'
-                          : isNextTarget
-                            ? 'va-selected-ring shadow-md'
-                            : isThemeMilestone && unlocked
-                              ? 'border-emerald-500/45 shadow-sm'
-                              : !unlocked
-                                ? 'opacity-85'
-                                : ''
-                      }`}
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-1">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${
-                              isThemeMilestone ? 'va-accent-bg' : 'bg-slate-500/15 opacity-80'
-                            }`}
-                          >
-                            {categoryLabel}
-                          </span>
-                          {isNextTarget && (
-                            <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-black text-amber-600 dark:text-amber-300">
-                              <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
-                              {t(uiLang, 'Next', 'Sıradaki')}
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                                isThemeMilestone ? 'va-accent-bg' : 'bg-slate-500/15 opacity-80'
+                              }`}
+                            >
+                              {categoryLabel}
                             </span>
-                          )}
-                          {isPendingClaim && (
-                            <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[9px] font-black text-white">
-                              {t(uiLang, 'NEW', 'YENİ')}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className={!unlocked ? 'opacity-80 grayscale-[22%]' : ''}>
-                          {renderMilestonePreview(m, 'h-24')}
-                        </div>
-
-                        <div>
-                          <h3 className="font-display text-sm font-black leading-snug line-clamp-1">
-                            {uiLang === 'tr' ? m.titleTr : loc(m.titleEn)}
-                          </h3>
-                          <p className="mt-0.5 line-clamp-1 text-[11px] opacity-70">
-                            {uiLang === 'tr' ? m.subtitleTr : loc(m.subtitleEn)}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5 pt-0.5">
-                        {!unlocked && (
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between text-[10px] font-bold opacity-65 tabular-nums">
-                              <span>{pct}%</span>
-                              <span>
-                                {t(
-                                  uiLang,
-                                  `${xpNeeded.toLocaleString(localeCode)} XP left`,
-                                  `${xpNeeded.toLocaleString(localeCode)} XP kaldı`,
-                                )}
+                            {isNextTarget && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-black text-amber-600 dark:text-amber-300">
+                                <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
+                                {t(uiLang, 'Next', 'Sıradaki')}
                               </span>
-                            </div>
-                            <div className="va-xp-track h-1.5 w-full overflow-hidden">
-                              <div
-                                className="va-xp-fill h-full"
-                                style={{ width: `${Math.max(pct, 3)}%` }}
-                              />
-                            </div>
-                          </div>
-                        )}
-
-                        {isPendingClaim ? (
-                          <button
-                            type="button"
-                            onClick={() => handleEquipMilestone(m)}
-                            className="va-btn-primary inline-flex w-full items-center justify-center gap-1.5 py-1.5 text-xs font-black cursor-pointer"
-                          >
-                            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                            {t(uiLang, 'Claim Reward', 'Ödülü Al')}
-                          </button>
-                        ) : unlocked ? (
-                          <button
-                            type="button"
-                            onClick={() => handleEquipMilestone(m)}
-                            className={`inline-flex w-full items-center justify-center gap-1.5 py-1.5 text-xs font-extrabold cursor-pointer ${
-                              isActiveEquipped ? 'va-btn-secondary' : 'va-btn-primary'
-                            }`}
-                          >
-                            {isActiveEquipped ? (
-                              <>
-                                <Check
-                                  className="h-3.5 w-3.5 text-emerald-500"
-                                  strokeWidth={3}
-                                  aria-hidden="true"
-                                />
-                                {m.category === 'widget'
-                                  ? t(uiLang, 'On Dashboard', 'Panelde')
-                                  : t(uiLang, 'Active', 'Aktif')}
-                              </>
-                            ) : m.category === 'theme' ? (
-                              t(uiLang, 'Activate Theme', 'Temayı Kullan')
-                            ) : m.category === 'wallpaper' ? (
-                              t(uiLang, 'Apply Wallpaper', 'Duvar Kağıdını Uygula')
-                            ) : m.category === 'avatar-pack' ? (
-                              t(uiLang, 'Equip Avatar', 'Avatarı Kullan')
-                            ) : (
-                              <>
-                                <Plus className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />
-                                {t(uiLang, 'Add to Dashboard', 'Panele Ekle')}
-                              </>
                             )}
-                          </button>
-                        ) : (
-                          <div className="va-inset flex items-center justify-center gap-1.5 py-1.5 text-xs font-extrabold opacity-70 tabular-nums">
-                            <Lock className="h-3 w-3" aria-hidden="true" />
-                            {m.xpRequired.toLocaleString(localeCode)} XP
+                            {isPendingClaim && (
+                              <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white">
+                                {t(uiLang, 'NEW', 'YENİ')}
+                              </span>
+                            )}
                           </div>
-                        )}
-                      </div>
-                    </motion.div>
-                  </article>
-                );
-              })}
+
+                          <div className={!unlocked ? 'opacity-80 grayscale-[22%]' : ''}>
+                            {renderMilestonePreview(m, 'h-32')}
+                          </div>
+
+                          <div>
+                            <h3 className="font-display text-base font-black leading-snug line-clamp-1">
+                              {uiLang === 'tr' ? m.titleTr : loc(m.titleEn)}
+                            </h3>
+                            <p className="mt-1 line-clamp-2 text-xs leading-relaxed opacity-70">
+                              {uiLang === 'tr' ? m.subtitleTr : loc(m.subtitleEn)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2 pt-1">
+                          {!unlocked && (
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between text-[10px] font-bold opacity-65 tabular-nums">
+                                <span>{pct}%</span>
+                                <span>
+                                  {t(
+                                    uiLang,
+                                    `${xpNeeded.toLocaleString(localeCode)} XP left`,
+                                    `${xpNeeded.toLocaleString(localeCode)} XP kaldı`,
+                                  )}
+                                </span>
+                              </div>
+                              <div className="va-xp-track h-1.5 w-full overflow-hidden">
+                                <div
+                                  className="va-xp-fill h-full"
+                                  style={{ width: `${Math.max(pct, 3)}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          {isPendingClaim ? (
+                            <button
+                              type="button"
+                              onClick={() => handleEquipMilestone(m)}
+                              className="va-btn-primary inline-flex w-full items-center justify-center gap-1.5 py-2 text-xs font-black cursor-pointer"
+                            >
+                              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                              {t(uiLang, 'Claim Reward', 'Ödülü Al')}
+                            </button>
+                          ) : unlocked ? (
+                            <button
+                              type="button"
+                              onClick={() => handleEquipMilestone(m)}
+                              className={`inline-flex w-full items-center justify-center gap-1.5 py-2 text-xs font-extrabold cursor-pointer ${
+                                isActiveEquipped ? 'va-btn-secondary' : 'va-btn-primary'
+                              }`}
+                            >
+                              {isActiveEquipped ? (
+                                <>
+                                  <Check
+                                    className="h-3.5 w-3.5 text-emerald-500"
+                                    strokeWidth={3}
+                                    aria-hidden="true"
+                                  />
+                                  {m.category === 'widget'
+                                    ? t(uiLang, 'On Dashboard', 'Panelde')
+                                    : t(uiLang, 'Active', 'Aktif')}
+                                </>
+                              ) : m.category === 'theme' ? (
+                                t(uiLang, 'Activate Theme', 'Temayı Kullan')
+                              ) : m.category === 'wallpaper' ? (
+                                t(uiLang, 'Apply Wallpaper', 'Duvar Kağıdını Uygula')
+                              ) : m.category === 'avatar-pack' ? (
+                                t(uiLang, 'Equip Avatar', 'Avatarı Kullan')
+                              ) : (
+                                <>
+                                  <Plus className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />
+                                  {t(uiLang, 'Add to Dashboard', 'Panele Ekle')}
+                                </>
+                              )}
+                            </button>
+                          ) : (
+                            <div className="va-inset flex items-center justify-center gap-1.5 py-2 text-xs font-extrabold opacity-70 tabular-nums">
+                              <Lock className="h-3 w-3" aria-hidden="true" />
+                              {m.xpRequired.toLocaleString(localeCode)} XP
+                            </div>
+                          )}
+                        </div>
+                      </motion.div>
+                    </article>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/50 pt-2 text-[11px] font-semibold opacity-65 dark:border-slate-700/50">
+          <div className="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200/50 pt-3 text-[11px] font-semibold opacity-65 dark:border-slate-700/50">
             <span>
               {t(
                 uiLang,
