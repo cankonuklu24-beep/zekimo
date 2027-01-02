@@ -894,6 +894,22 @@ end;
 $$;
 grant execute on function public.dev_dashboard_data(uuid) to authenticated;
 
+-- Separate normal XP codes, hidden Developer activation, MAX XP Developer code,
+-- redeem code editing, and persistent dashboard_layout (see migrations/20270102_redeem_dev_maxxp_dashboard_grid.sql)
+alter table public.user_progression
+  add column if not exists dashboard_layout jsonb;
+
+create table if not exists public.developer_settings (
+  key text primary key,
+  value jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.developer_settings enable row level security;
+
+insert into public.developer_settings (key, value)
+values ('max_xp_code_config', jsonb_build_object('enabled', true, 'max_xp', 10000))
+on conflict (key) do nothing;
+
 -- ---------------------------------------------------------------------------
 -- Data API access. New Supabase projects can start with no table access for
 -- the API. Row Level Security (above, on every table) still decides which rows

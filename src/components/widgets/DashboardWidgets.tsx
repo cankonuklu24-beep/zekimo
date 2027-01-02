@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Flame, Star } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, Clock, Flame, Gauge, Layers, ShieldCheck, Star } from 'lucide-react';
 import type {
   DailyStat,
   RawVocabEntry,
@@ -303,9 +303,54 @@ export function StudyActivityWidget({
 }
 
 /* ============================================================================
-   WIDGET B — Refined Four KPI Summary Cards (Single Horizontal Row on Desktop)
+   WIDGETS B1–B4 — Four Independent, Theme-Harmonized Universal KPI Widgets
+   Each card is an independent widget in the Widget Store & 2D Grid Dashboard,
+   sharing one unified theme-native design family across light & dark modes.
    ============================================================================ */
-export function KpiSummaryWidget({
+function KpiTileFrame({
+  label,
+  icon,
+  value,
+  unit,
+  footer,
+}: {
+  label: string;
+  icon: ReactNode;
+  value: string;
+  unit?: string;
+  footer?: ReactNode;
+}) {
+  return (
+    <section
+      aria-label={label}
+      className="va-card va-widget-card va-kpi-tile flex h-full flex-col justify-between gap-2.5 p-4"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="va-widget-title">{label}</span>
+        <span
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+          style={{
+            backgroundColor: 'var(--va-accent-soft)',
+            color: 'var(--va-accent)',
+          }}
+        >
+          {icon}
+        </span>
+      </div>
+      <div>
+        <p className="va-widget-num text-xl sm:text-2xl">
+          {value}
+          {unit && (
+            <span className="ml-1 text-xs font-bold opacity-65 sm:text-sm">{unit}</span>
+          )}
+        </p>
+        {footer && <div className="mt-1.5">{footer}</div>}
+      </div>
+    </section>
+  );
+}
+
+export function StudiedKpiWidget({
   uiLang,
   dailyStats,
   hourlyBuckets,
@@ -316,64 +361,94 @@ export function KpiSummaryWidget({
     () => getKpiMetrics(dailyStats, hourlyBuckets, srsMap),
     [dailyStats, hourlyBuckets, srsMap],
   );
-
-  const decimalMinutes = (kpi.totalDurationMs / 60_000).toFixed(1);
-  const paceDisplay =
-    kpi.avgSecondsPerCard !== null
-      ? `${kpi.avgSecondsPerCard.toFixed(1)} ${t(uiLang, 's/card', 'sn/kart')}`
-      : '—';
-  const retentionDisplay = kpi.retentionPct !== null ? `${kpi.retentionPct}%` : '—';
-
   return (
-    <section aria-label={t(uiLang, 'Study KPIs', 'Özet İstatistikler')}>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {/* Card 1 — STUDIED */}
-        <div className="va-widget-kpi flex flex-col justify-between p-3.5 sm:p-4">
-          <span className="va-widget-title">{t(uiLang, 'STUDIED', 'ÇALIŞILAN')}</span>
-          <p className="va-widget-num mt-2 text-lg sm:text-xl">
-            {kpi.totalCards.toLocaleString(localeTag)} {t(uiLang, 'cards', 'kart')}
-          </p>
-        </div>
+    <KpiTileFrame
+      label={t(uiLang, 'STUDIED', 'ÇALIŞILAN')}
+      icon={<Layers className="h-3.5 w-3.5" aria-hidden="true" />}
+      value={kpi.totalCards.toLocaleString(localeTag)}
+      unit={t(uiLang, 'cards', 'kart')}
+    />
+  );
+}
 
-        {/* Card 2 — TIME */}
-        <div className="va-widget-kpi flex flex-col justify-between p-3.5 sm:p-4">
-          <span className="va-widget-title">{t(uiLang, 'TIME', 'SÜRE')}</span>
-          <p className="va-widget-num mt-2 text-lg sm:text-xl">
-            {decimalMinutes} {t(uiLang, 'min', 'dk')}
-          </p>
-        </div>
+export function TimeKpiWidget({
+  uiLang,
+  dailyStats,
+  hourlyBuckets,
+  srsMap,
+}: DashboardWidgetDataProps) {
+  const kpi = useMemo(
+    () => getKpiMetrics(dailyStats, hourlyBuckets, srsMap),
+    [dailyStats, hourlyBuckets, srsMap],
+  );
+  const decimalMinutes = (kpi.totalDurationMs / 60_000).toFixed(1);
+  return (
+    <KpiTileFrame
+      label={t(uiLang, 'TIME', 'SÜRE')}
+      icon={<Clock className="h-3.5 w-3.5" aria-hidden="true" />}
+      value={decimalMinutes}
+      unit={t(uiLang, 'min', 'dk')}
+    />
+  );
+}
 
-        {/* Card 3 — PACE */}
-        <div className="va-widget-kpi flex flex-col justify-between p-3.5 sm:p-4">
-          <span className="va-widget-title">{t(uiLang, 'PACE', 'HIZ')}</span>
-          <p className="va-widget-num mt-2 text-lg sm:text-xl">{paceDisplay}</p>
-        </div>
+export function PaceKpiWidget({
+  uiLang,
+  dailyStats,
+  hourlyBuckets,
+  srsMap,
+}: DashboardWidgetDataProps) {
+  const kpi = useMemo(
+    () => getKpiMetrics(dailyStats, hourlyBuckets, srsMap),
+    [dailyStats, hourlyBuckets, srsMap],
+  );
+  return (
+    <KpiTileFrame
+      label={t(uiLang, 'PACE', 'HIZ')}
+      icon={<Gauge className="h-3.5 w-3.5" aria-hidden="true" />}
+      value={kpi.avgSecondsPerCard !== null ? kpi.avgSecondsPerCard.toFixed(1) : '—'}
+      unit={kpi.avgSecondsPerCard !== null ? t(uiLang, 's/card', 'sn/kart') : undefined}
+    />
+  );
+}
 
-        {/* Card 4 — RETENTION */}
-        <div className="va-widget-kpi flex flex-col justify-between p-3.5 sm:p-4">
-          <span className="va-widget-title">{t(uiLang, 'RETENTION', 'AKILDA KALMA')}</span>
-          <div className="mt-2 flex flex-col gap-1">
-            <p className="va-widget-num text-lg sm:text-xl">{retentionDisplay}</p>
-            <div className="flex items-center gap-0.5" aria-label={`${kpi.starRating}/5`}>
-              {Array.from({ length: 5 }, (_, i) => {
-                const filled = i < kpi.starRating;
-                return (
-                  <Star
-                    key={i}
-                    className="h-3.5 w-3.5"
-                    style={{
-                      color: filled ? '#14b8a6' : 'color-mix(in srgb, currentColor 26%, transparent)',
-                    }}
-                    fill={filled ? '#14b8a6' : 'none'}
-                    aria-hidden="true"
-                  />
-                );
-              })}
-            </div>
-          </div>
+export function RetentionKpiWidget({
+  uiLang,
+  dailyStats,
+  hourlyBuckets,
+  srsMap,
+}: DashboardWidgetDataProps) {
+  const kpi = useMemo(
+    () => getKpiMetrics(dailyStats, hourlyBuckets, srsMap),
+    [dailyStats, hourlyBuckets, srsMap],
+  );
+  const retentionDisplay = kpi.retentionPct !== null ? `${kpi.retentionPct}%` : '—';
+  return (
+    <KpiTileFrame
+      label={t(uiLang, 'RETENTION', 'AKILDA KALMA')}
+      icon={<ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />}
+      value={retentionDisplay}
+      footer={
+        <div className="flex items-center gap-0.5" aria-label={`${kpi.starRating}/5`}>
+          {Array.from({ length: 5 }, (_, i) => {
+            const filled = i < kpi.starRating;
+            return (
+              <Star
+                key={i}
+                className="h-3.5 w-3.5"
+                style={{
+                  color: filled
+                    ? 'var(--va-accent)'
+                    : 'color-mix(in srgb, currentColor 24%, transparent)',
+                }}
+                fill={filled ? 'var(--va-accent)' : 'none'}
+                aria-hidden="true"
+              />
+            );
+          })}
         </div>
-      </div>
-    </section>
+      }
+    />
   );
 }
 
@@ -918,16 +993,22 @@ export function StudyCalendarWidget({
   );
 }
 
-/** Renders any of the 9 dashboard widgets using real user activity data. */
+/** Renders any of the 12 universal dashboard widgets using real user activity data. */
 export function DashboardWidgetRenderer({
   id,
   ...props
 }: { id: DashboardWidgetId } & DashboardWidgetDataProps) {
   switch (id) {
+    case 'kpi-studied':
+      return <StudiedKpiWidget {...props} />;
+    case 'kpi-time':
+      return <TimeKpiWidget {...props} />;
+    case 'kpi-pace':
+      return <PaceKpiWidget {...props} />;
+    case 'kpi-retention':
+      return <RetentionKpiWidget {...props} />;
     case 'study-activity':
       return <StudyActivityWidget {...props} />;
-    case 'kpi-summary':
-      return <KpiSummaryWidget {...props} />;
     case 'activity-heatmap':
       return <ActivityHeatmapWidget {...props} />;
     case 'study-hours-month':

@@ -3,7 +3,7 @@ import { CheckCircle2, Gift, History, KeyRound, Loader2, LogIn, Sparkles } from 
 import type { UiLanguage } from '../types/vocab';
 import { t } from '../lib/i18n';
 import {
-  submitRedeemCode,
+  redeemXpCode,
   translateProgressionError,
   type CodeRedemptionRecord,
 } from '../lib/progressionApi';
@@ -14,17 +14,20 @@ interface RedeemCodePanelProps {
   redemptions: CodeRedemptionRecord[];
   onRequestSignIn: () => void;
   onXpAwarded: (awarded: number, serverLifetimeXp: number) => void;
-  onDeveloperActivated: () => void;
   onRefreshState: () => Promise<void>;
 }
 
+/**
+ * Normal-user Redeem Code section (lives exclusively inside Settings).
+ * Calls the dedicated `redeem_xp_code` RPC — completely separate from
+ * Developer Access and MAX XP developer codes.
+ */
 export function RedeemCodePanel({
   uiLang,
   signedIn,
   redemptions,
   onRequestSignIn,
   onXpAwarded,
-  onDeveloperActivated,
   onRefreshState,
 }: RedeemCodePanelProps) {
   const [code, setCode] = useState('');
@@ -41,8 +44,8 @@ export function RedeemCodePanel({
         kind: 'err',
         message: t(
           uiLang,
-          'Please sign in with your Zekimo account to redeem codes securely.',
-          'Kodları güvenli biçimde kullanmak için önce Zekimo hesabınla giriş yap.',
+          'Please sign in with your Zekimo account to redeem XP codes.',
+          'XP kodlarını kullanmak için önce Zekimo hesabınla giriş yap.',
         ),
       });
       return;
@@ -51,31 +54,18 @@ export function RedeemCodePanel({
     setBusy(true);
     setFeedback(null);
     try {
-      const res = await submitRedeemCode(cleaned);
+      const res = await redeemXpCode(cleaned);
       setCode('');
-      if (res.kind === 'developer_activated') {
-        setFeedback({
-          kind: 'ok',
-          message: t(
-            uiLang,
-            'Developer authorization verified on server. Developer tools are now unlocked.',
-            'Geliştirici yetkisi sunucuda doğrulandı. Geliştirici araçları açıldı.',
-          ),
-        });
-        onDeveloperActivated();
-        await onRefreshState();
-      } else {
-        setFeedback({
-          kind: 'ok',
-          message: t(
-            uiLang,
-            `Code redeemed! +${res.xp_awarded.toLocaleString(localeCode)} XP added to your Reward Road.`,
-            `Kod kullanıldı! Ödül Yoluna +${res.xp_awarded.toLocaleString(localeCode)} XP eklendi.`,
-          ),
-        });
-        onXpAwarded(res.xp_awarded, res.new_lifetime_xp);
-        await onRefreshState();
-      }
+      setFeedback({
+        kind: 'ok',
+        message: t(
+          uiLang,
+          `Code redeemed! +${res.xp_awarded.toLocaleString(localeCode)} XP added to your account.`,
+          `Kod başarıyla kullanıldı! Hesabına +${res.xp_awarded.toLocaleString(localeCode)} XP eklendi.`,
+        ),
+      });
+      onXpAwarded(res.xp_awarded, res.new_lifetime_xp);
+      await onRefreshState();
     } catch (err) {
       setFeedback({
         kind: 'err',
@@ -87,126 +77,118 @@ export function RedeemCodePanel({
   };
 
   return (
-    <div className="space-y-5">
-      <section className="va-card p-5 sm:p-6">
-        <div className="flex items-start gap-3">
-          <span className="va-xp-badge flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl">
-            <Gift className="h-5 w-5" aria-hidden="true" />
-          </span>
-          <div>
-            <h2 className="font-display text-lg font-black">
-              {t(uiLang, 'Redeem a Code', 'Kod Kullan')}
-            </h2>
-            <p className="mt-1 text-xs font-medium opacity-75">
-              {t(
-                uiLang,
-                'Enter an XP code shared by the Zekimo team or community. Every code is validated securely on the server.',
-                'Zekimo ekibi veya topluluk tarafından paylaşılan bir XP kodu gir. Tüm kodlar sunucu tarafında güvenli biçimde doğrulanır.',
-              )}
-            </p>
-          </div>
+    <section aria-labelledby="settings-redeem-heading" className="va-card space-y-4 p-6">
+      <div className="flex items-start gap-3">
+        <span className="va-xp-badge flex h-10 w-10 shrink-0 items-center justify-center rounded-xl">
+          <Gift className="h-5 w-5" aria-hidden="true" />
+        </span>
+        <div>
+          <h2 id="settings-redeem-heading" className="font-display text-xl font-bold">
+            {t(uiLang, 'Redeem Code', 'Kod Kullan')}
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+            {t(
+              uiLang,
+              'Enter an official or community XP code to add permanent XP to your Reward Road.',
+              'Ödül Yoluna kalıcı XP eklemek için sana verilen veya toplulukta paylaşılan XP kodunu gir.',
+            )}
+          </p>
         </div>
+      </div>
 
-        {!signedIn ? (
-          <div className="va-inset mt-4 flex flex-wrap items-center justify-between gap-3 p-4">
-            <p className="text-xs font-bold opacity-80">
-              {t(
-                uiLang,
-                'Sign in to validate and redeem codes to your permanent progression account.',
-                'Kodları doğrulamak ve kalıcı ilerleme hesabına eklemek için giriş yap.',
-              )}
-            </p>
+      {!signedIn ? (
+        <div className="va-inset flex flex-wrap items-center justify-between gap-3 p-3.5">
+          <p className="text-xs font-bold opacity-80">
+            {t(
+              uiLang,
+              'Sign in to validate and redeem XP codes securely on the server.',
+              'XP kodlarını sunucuda güvenle doğrulayıp kullanmak için giriş yap.',
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={onRequestSignIn}
+            className="va-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold cursor-pointer"
+          >
+            <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+            {t(uiLang, 'Sign in', 'Giriş yap')}
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+          <div className="flex flex-col gap-2.5 sm:flex-row">
+            <div className="relative flex-1">
+              <KeyRound
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 opacity-45"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder={t(uiLang, 'e.g. ZEKIMO100, WELCOME250', 'ör. ZEKIMO100, WELCOME250')}
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={64}
+                disabled={busy}
+                aria-label={t(uiLang, 'XP Redeem Code', 'XP Kodu')}
+                className="va-input w-full py-2.5 pl-9 pr-3 font-mono text-sm font-bold uppercase tracking-wider"
+              />
+            </div>
             <button
-              type="button"
-              onClick={onRequestSignIn}
-              className="va-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold cursor-pointer"
+              type="submit"
+              disabled={busy || code.trim().length < 4}
+              className="va-btn-primary inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-black tracking-wide disabled:opacity-45 cursor-pointer"
             >
-              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-              {t(uiLang, 'Sign in', 'Giriş yap')}
+              {busy ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+              )}
+              {busy ? t(uiLang, 'Validating…', 'Doğrulanıyor…') : t(uiLang, 'Redeem', 'Kullan')}
             </button>
           </div>
-        ) : (
-          <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-3">
-            <div className="flex flex-col gap-2.5 sm:flex-row">
-              <div className="relative flex-1">
-                <KeyRound
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 opacity-45"
-                  aria-hidden="true"
-                />
-                <input
-                  type="text"
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  placeholder={t(uiLang, 'e.g. ZKM-XXXX-XXXX-XXXX', 'ör. ZKM-XXXX-XXXX-XXXX')}
-                  autoComplete="off"
-                  spellCheck={false}
-                  maxLength={64}
-                  disabled={busy}
-                  aria-label={t(uiLang, 'Redeem code', 'Kod')}
-                  className="va-input w-full py-2.5 pl-9 pr-3 font-mono text-sm font-bold uppercase tracking-wider"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={busy || code.trim().length < 4}
-                className="va-btn-primary inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-black tracking-wide disabled:opacity-45 cursor-pointer"
-              >
-                {busy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Sparkles className="h-4 w-4" aria-hidden="true" />
-                )}
-                {busy ? t(uiLang, 'Validating…', 'Doğrulanıyor…') : t(uiLang, 'Redeem Code', 'Kodu Kullan')}
-              </button>
+
+          {feedback && (
+            <div
+              role={feedback.kind === 'err' ? 'alert' : 'status'}
+              className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold ${
+                feedback.kind === 'ok'
+                  ? 'border-emerald-400/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                  : 'border-rose-400/50 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+              }`}
+            >
+              {feedback.kind === 'ok' && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
+              <span>{feedback.message}</span>
             </div>
+          )}
+        </form>
+      )}
 
-            {feedback && (
-              <div
-                role={feedback.kind === 'err' ? 'alert' : 'status'}
-                className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold ${
-                  feedback.kind === 'ok'
-                    ? 'border-emerald-400/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                    : 'border-rose-400/50 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                }`}
-              >
-                {feedback.kind === 'ok' && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
-                <span>{feedback.message}</span>
-              </div>
-            )}
-          </form>
-        )}
-      </section>
-
-      {/* Redemption history */}
-      <section className="va-card p-5">
-        <div className="flex items-center gap-2">
-          <History className="h-4 w-4 va-accent-text" aria-hidden="true" />
-          <h3 className="font-display text-sm font-black uppercase tracking-wider opacity-80">
-            {t(uiLang, 'Redemption History', 'Kullanılan Kod Geçmişi')}
-          </h3>
-        </div>
-        {redemptions.length === 0 ? (
-          <p className="mt-3 text-xs opacity-65">
-            {t(uiLang, 'No codes redeemed on this account yet.', 'Bu hesapta henüz kullanılmış kod yok.')}
-          </p>
-        ) : (
-          <ul className="mt-3 divide-y divide-slate-200/60 dark:divide-slate-700/60">
+      {/* User's own redemption history */}
+      {redemptions.length > 0 && (
+        <div className="border-t border-slate-200/60 pt-4 dark:border-slate-700/60">
+          <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider opacity-70">
+            <History className="h-3.5 w-3.5 va-accent-text" aria-hidden="true" />
+            {t(uiLang, 'Redemption History', 'Kod Kullanım Geçmişi')}
+          </div>
+          <ul className="mt-2.5 divide-y divide-slate-200/50 dark:divide-slate-700/50">
             {redemptions.map((item) => (
-              <li key={item.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
-                <div>
+              <li key={item.id} className="flex items-center justify-between gap-3 py-2 text-xs">
+                <div className="min-w-0">
                   <span className="font-mono font-bold">{item.code_preview || 'ZKM-••••'}</span>
                   <span className="ml-2 opacity-60">
                     {new Date(item.redeemed_at).toLocaleDateString(localeCode)}
                   </span>
                 </div>
-                <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                <span className="shrink-0 rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
                   +{item.xp_awarded.toLocaleString(localeCode)} XP
                 </span>
               </li>
             ))}
           </ul>
-        )}
-      </section>
-    </div>
+        </div>
+      )}
+    </section>
   );
 }

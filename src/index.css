@@ -3098,3 +3098,29 @@ html.dark[data-va-theme="christmas"] .va-widget-kpi {
     display: none !important;
   }
 }
+
+/* ---------- Theme-Harmonized Independent KPI Tiles & Horizontal Reward Road ---------- */
+.va-kpi-tile {
+  min-height: 108px;
+}
+.va-kpi-tile:hover {
+  border-color: var(--va-accent-border);
+}
+
+.va-road-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--va-accent) 45%, transparent) transparent;
+}
+.va-road-scroll::-webkit-scrollbar {
+  height: 8px;
+}
+.va-road-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.va-road-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--va-accent) 40%, transparent);
+  border-radius: 9999px;
+}
+.va-road-scroll::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--va-accent) 65%, transparent);
+}

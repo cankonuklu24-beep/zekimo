@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Ban,
-  ClipboardCopy,
   Check,
+  ClipboardCopy,
+  Crown,
   Gift,
+  History,
   MinusCircle,
+  Pencil,
   PlusCircle,
+  Power,
   RefreshCw,
   ScrollText,
   Search,
+  Share2,
   ShieldAlert,
   Terminal,
   Unlock,
@@ -18,30 +22,35 @@ import { t } from '../lib/i18n';
 import { REWARD_ROAD_MILESTONES } from '../lib/rewardRoad';
 import {
   devCreateRedeemCode,
-  devDeactivateRedeemCode,
   devGrantXp,
+  devManageMaxXpCode,
   devRemoveXp,
   devUnlockReward,
+  devUpdateRedeemCode,
   fetchDevDashboardData,
+  redeemMaxXpDeveloperCode,
   translateProgressionError,
   type DevDashboardData,
+  type DevRedeemCodeRow,
 } from '../lib/progressionApi';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface DeveloperPanelProps {
   uiLang: UiLanguage;
   currentUserId: string;
+  localXp: number;
   onSelfProgressionUpdated: (newXp: number | null, manualUnlocks?: string[]) => void;
 }
 
 /**
- * Server-authorized Developer Administration Panel.
- * Only rendered when `is_developer` is verified true by Supabase;
- * every action re-verifies authorization server-side and writes to `developer_audit_logs`.
+ * Separate Server-Authorized Developer Administration Panel.
+ * Never accessible without backend verification (`public.is_developer()`).
+ * Every action is server-validated and logged to `developer_audit_logs`.
  */
 export function DeveloperPanel({
   uiLang,
   currentUserId,
+  localXp,
   onSelfProgressionUpdated,
 }: DeveloperPanelProps) {
   const [targetUserId, setTargetUserId] = useState(currentUserId);
@@ -58,13 +67,25 @@ export function DeveloperPanel({
   const [selectedRewardId, setSelectedRewardId] = useState(REWARD_ROAD_MILESTONES[3]?.id ?? '');
   const [rewardReason, setRewardReason] = useState('');
 
-  // Redeem code generator
+  // MAX XP Developer Code inputs & management
+  const [maxXpInput, setMaxXpInput] = useState('');
+  const [rotateMaxXpCode, setRotateMaxXpCode] = useState('');
+  const [maxXpTargetValue, setMaxXpTargetValue] = useState('10000');
+
+  // Shareable Redeem Code generator
   const [customCode, setCustomCode] = useState('');
-  const [codeXp, setCodeXp] = useState('500');
-  const [codeMaxUses, setCodeMaxUses] = useState('1');
+  const [codeXp, setCodeXp] = useState('250');
+  const [codeMaxUses, setCodeMaxUses] = useState('100');
+  const [codeSinglePerUser, setCodeSinglePerUser] = useState(true);
   const [codeExpiresAt, setCodeExpiresAt] = useState('');
   const [generatedCode, setGeneratedCode] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+
+  // Inline code editor
+  const [editingCode, setEditingCode] = useState<DevRedeemCodeRow | null>(null);
+  const [editXp, setEditXp] = useState('');
+  const [editMaxUses, setEditMaxUses] = useState('');
+  const [editExpires, setEditExpires] = useState('');
 
   const localeCode = uiLang === 'tr' ? 'tr-TR' : 'en-US';
 
@@ -74,6 +95,9 @@ export function DeveloperPanel({
       try {
         const res = await fetchDevDashboardData(uid ?? targetUserId);
         setData(res);
+        if (res.max_xp_code?.max_xp) {
+          setMaxXpTargetValue(String(res.max_xp_code.max_xp));
+        }
       } catch (err) {
         setMsg({ kind: 'err', text: translateProgressionError(err, uiLang) });
       } finally {
@@ -97,8 +121,8 @@ export function DeveloperPanel({
         kind: 'ok',
         text: t(
           uiLang,
-          `Granted +${amount.toLocaleString(localeCode)} XP (new lifetime XP: ${res.lifetime_xp.toLocaleString(localeCode)}).`,
-          `+${amount.toLocaleString(localeCode)} XP eklendi (yeni toplam XP: ${res.lifetime_xp.toLocaleString(localeCode)}).`,
+          `Granted +${amount.toLocaleString(localeCode)} XP (server lifetime XP: ${res.lifetime_xp.toLocaleString(localeCode)}).`,
+          `+${amount.toLocaleString(localeCode)} XP eklendi (sunucu toplam XP: ${res.lifetime_xp.toLocaleString(localeCode)}).`,
         ),
       });
       if (res.user_id === currentUserId) {
@@ -123,8 +147,8 @@ export function DeveloperPanel({
         kind: 'ok',
         text: t(
           uiLang,
-          `Adjusted XP by -${amount.toLocaleString(localeCode)} (new lifetime XP: ${res.lifetime_xp.toLocaleString(localeCode)}).`,
-          `XP -${amount.toLocaleString(localeCode)} olarak düzeltildi (yeni toplam XP: ${res.lifetime_xp.toLocaleString(localeCode)}).`,
+          `Adjusted XP by -${amount.toLocaleString(localeCode)} (server lifetime XP: ${res.lifetime_xp.toLocaleString(localeCode)}).`,
+          `XP -${amount.toLocaleString(localeCode)} olarak düzeltildi (sunucu toplam XP: ${res.lifetime_xp.toLocaleString(localeCode)}).`,
         ),
       });
       if (res.user_id === currentUserId) {
@@ -135,6 +159,54 @@ export function DeveloperPanel({
       setMsg({ kind: 'err', text: translateProgressionError(err, uiLang) });
     } finally {
       setConfirmRemoveOpen(false);
+    }
+  };
+
+  const handleRedeemMaxXp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!maxXpInput.trim()) return;
+    setMsg(null);
+    try {
+      const allIds = REWARD_ROAD_MILESTONES.map((m) => m.id);
+      const res = await redeemMaxXpDeveloperCode(maxXpInput.trim(), allIds);
+      setMaxXpInput('');
+      onSelfProgressionUpdated(res.lifetime_xp, res.manual_reward_unlocks);
+      setMsg({
+        kind: 'ok',
+        text: t(
+          uiLang,
+          `MAX XP applied! Account set to ${res.lifetime_xp.toLocaleString(localeCode)} XP and all Reward Road themes, avatars, wallpapers & widgets unlocked.`,
+          `MAX XP uygulandı! Hesabın ${res.lifetime_xp.toLocaleString(localeCode)} XP seviyesine çıkarıldı ve Ödül Yolundaki tüm temalar, avatarlar, duvar kağıtları ve widget’lar açıldı.`,
+        ),
+      });
+      await loadData(targetUserId);
+    } catch (err) {
+      setMsg({ kind: 'err', text: translateProgressionError(err, uiLang) });
+    }
+  };
+
+  const handleManageMaxXp = async (enabled: boolean) => {
+    setMsg(null);
+    try {
+      const res = await devManageMaxXpCode({
+        enabled,
+        maxXp: Math.max(10000, Number(maxXpTargetValue) || 10000),
+        newCode: rotateMaxXpCode.trim() || undefined,
+      });
+      setRotateMaxXpCode('');
+      setMsg({
+        kind: 'ok',
+        text: res.rotated
+          ? t(uiLang, 'MAX XP developer code updated & secret hash rotated on server.', 'MAX XP geliştirici kodu güncellendi ve gizli özet sunucuda yenilendi.')
+          : t(
+              uiLang,
+              `MAX XP code is now ${res.enabled ? 'ENABLED' : 'DISABLED'} (${res.max_xp.toLocaleString(localeCode)} XP).`,
+              `MAX XP kodu artık ${res.enabled ? 'AKTİF' : 'PASİF'} (${res.max_xp.toLocaleString(localeCode)} XP).`,
+            ),
+      });
+      await loadData(targetUserId);
+    } catch (err) {
+      setMsg({ kind: 'err', text: translateProgressionError(err, uiLang) });
     }
   };
 
@@ -170,6 +242,7 @@ export function DeveloperPanel({
         xpReward: xpVal,
         maxUses: maxUsesVal,
         expiresAt: expiresIso,
+        singleUsePerUser: codeSinglePerUser,
       });
       setGeneratedCode(created.code);
       setCustomCode('');
@@ -177,14 +250,49 @@ export function DeveloperPanel({
         kind: 'ok',
         text: t(
           uiLang,
-          `Created redeem code (${created.xp_reward} XP). Copy it now — plain codes are never stored.`,
-          `Kod oluşturuldu (${created.xp_reward} XP). Şimdi kopyala — açık kodlar sunucuda saklanmaz.`,
+          `Created shareable XP code "${created.code}" (+${created.xp_reward} XP). Ready to copy & share!`,
+          `"${created.code}" (+${created.xp_reward} XP) paylaşılabilir kodu oluşturuldu. Kopyalayıp paylaşabilirsin!`,
         ),
       });
       await loadData(targetUserId);
     } catch (err) {
       setMsg({ kind: 'err', text: translateProgressionError(err, uiLang) });
     }
+  };
+
+  const handleSaveEditedCode = async () => {
+    if (!editingCode) return;
+    setMsg(null);
+    try {
+      await devUpdateRedeemCode({
+        codeId: editingCode.id,
+        xpReward: Number(editXp) > 0 ? Math.round(Number(editXp)) : undefined,
+        maxUses: editMaxUses.trim() === '' ? null : Math.max(1, Math.round(Number(editMaxUses))),
+        clearMaxUses: editMaxUses.trim() === '',
+        expiresAt: editExpires ? new Date(editExpires).toISOString() : null,
+        clearExpiresAt: editExpires === '',
+      });
+      setEditingCode(null);
+      setMsg({ kind: 'ok', text: t(uiLang, 'Redeem code updated.', 'Ödül kodu güncellendi.') });
+      await loadData(targetUserId);
+    } catch (err) {
+      setMsg({ kind: 'err', text: translateProgressionError(err, uiLang) });
+    }
+  };
+
+  const copyShareText = (rawCode: string, xpVal: number) => {
+    const text = `${rawCode}`;
+    void navigator.clipboard?.writeText(text);
+    setCopiedCode(true);
+    window.setTimeout(() => setCopiedCode(false), 1800);
+    setMsg({
+      kind: 'ok',
+      text: t(
+        uiLang,
+        `Copied "${rawCode}" (+${xpVal} XP) to clipboard.`,
+        `"${rawCode}" (+${xpVal} XP) panoya kopyalandı.`,
+      ),
+    });
   };
 
   return (
@@ -198,13 +306,13 @@ export function DeveloperPanel({
             </span>
             <div>
               <h2 className="font-display text-lg font-black">
-                {t(uiLang, 'Developer Mode', 'Geliştirici Modu')}
+                {t(uiLang, 'Developer Panel', 'Geliştirici Paneli')}
               </h2>
               <p className="text-xs opacity-75">
                 {t(
                   uiLang,
-                  'Server-authorized progression administration. Every action is recorded in the audit log.',
-                  'Sunucu yetkili ilerleme yönetimi. Yapılan her işlem denetim günlüğüne kaydedilir.',
+                  'Server-verified administrative console. Every privileged operation is logged.',
+                  'Sunucu yetkili yönetim konsolu. Tüm yetkili işlemler denetim günlüğüne kaydedilir.',
                 )}
               </p>
             </div>
@@ -234,6 +342,87 @@ export function DeveloperPanel({
         )}
       </section>
 
+      {/* SPECIAL MAX XP DEVELOPER CODE */}
+      <section className="va-card space-y-4 border-amber-500/35 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Crown className="h-4 w-4 text-amber-500" aria-hidden="true" />
+            <h3 className="font-display text-sm font-black uppercase tracking-wider">
+              {t(uiLang, 'MAX XP Developer Code', 'MAX XP Geliştirici Kodu')}
+            </h3>
+          </div>
+          {data && (
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                data.max_xp_code.enabled && data.max_xp_code.configured
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-slate-500/15 opacity-75'
+              }`}
+            >
+              {!data.max_xp_code.configured
+                ? t(uiLang, 'Not configured yet', 'Henüz tanımlanmadı')
+                : data.max_xp_code.enabled
+                  ? `${t(uiLang, 'Active', 'Aktif')} · ${data.max_xp_code.max_xp.toLocaleString(localeCode)} XP`
+                  : t(uiLang, 'Disabled', 'Pasif')}
+            </span>
+          )}
+        </div>
+
+        <form onSubmit={(e) => void handleRedeemMaxXp(e)} className="flex flex-col gap-2 sm:flex-row">
+          <input
+            type="password"
+            value={maxXpInput}
+            onChange={(e) => setMaxXpInput(e.target.value)}
+            placeholder={t(uiLang, 'Enter private MAX XP developer code', 'Özel MAX XP geliştirici kodunu gir')}
+            autoComplete="off"
+            className="va-input flex-1 px-3 py-2 font-mono text-xs"
+          />
+          <button
+            type="submit"
+            disabled={!maxXpInput.trim()}
+            className="va-btn-primary inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-extrabold disabled:opacity-45 cursor-pointer"
+          >
+            <Crown className="h-3.5 w-3.5" aria-hidden="true" />
+            {t(uiLang, 'Unlock Max XP & All Rewards', 'Max XP ve Tüm Ödülleri Aç')}
+          </button>
+        </form>
+
+        {/* Manage MAX XP code status / rotation */}
+        <div className="va-inset grid gap-2.5 p-3 sm:grid-cols-[120px_minmax(0,1fr)_auto_auto]">
+          <input
+            type="number"
+            min={10000}
+            max={500000}
+            value={maxXpTargetValue}
+            onChange={(e) => setMaxXpTargetValue(e.target.value)}
+            aria-label={t(uiLang, 'Max XP threshold', 'Maksimum XP seviyesi')}
+            className="va-input px-2.5 py-1.5 font-mono text-xs font-bold"
+          />
+          <input
+            type="password"
+            value={rotateMaxXpCode}
+            onChange={(e) => setRotateMaxXpCode(e.target.value)}
+            placeholder={t(uiLang, 'Optional: set/rotate MAX XP secret code', 'İsteğe bağlı: yeni MAX XP kodu belirle')}
+            autoComplete="off"
+            className="va-input px-2.5 py-1.5 font-mono text-xs"
+          />
+          <button
+            type="button"
+            onClick={() => void handleManageMaxXp(true)}
+            className="va-btn-secondary px-3 py-1.5 text-xs font-extrabold cursor-pointer"
+          >
+            {t(uiLang, 'Save / Enable', 'Kaydet / Aç')}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleManageMaxXp(false)}
+            className="rounded-lg border border-rose-400/40 bg-rose-500/10 px-3 py-1.5 text-xs font-extrabold text-rose-700 dark:text-rose-300 cursor-pointer"
+          >
+            {t(uiLang, 'Disable', 'Pasif Yap')}
+          </button>
+        </div>
+      </section>
+
       {/* Account Inspector & XP Tools */}
       <section className="va-card space-y-4 p-5">
         <h3 className="flex items-center gap-2 font-display text-sm font-black uppercase tracking-wider opacity-80">
@@ -258,28 +447,33 @@ export function DeveloperPanel({
           </button>
         </div>
 
-        {data && (
-          <div className="va-inset grid gap-3 p-3.5 sm:grid-cols-2">
-            <div>
-              <span className="text-[11px] font-bold uppercase opacity-60">
-                {t(uiLang, 'Server Lifetime XP', 'Sunucu Toplam XP')}
-              </span>
-              <p className="font-display text-2xl font-black tabular-nums">
-                {data.inspected.lifetime_xp.toLocaleString(localeCode)} XP
-              </p>
-            </div>
-            <div>
-              <span className="text-[11px] font-bold uppercase opacity-60">
-                {t(uiLang, 'Manual Reward Unlocks', 'Manuel Açılan Ödüller')}
-              </span>
-              <p className="mt-1 font-mono text-xs font-semibold">
-                {data.inspected.manual_reward_unlocks.length > 0
-                  ? data.inspected.manual_reward_unlocks.join(', ')
-                  : t(uiLang, 'None', 'Yok')}
-              </p>
-            </div>
+        <div className="va-inset grid gap-3 p-3.5 sm:grid-cols-3">
+          <div>
+            <span className="text-[11px] font-bold uppercase opacity-60">
+              {t(uiLang, 'Current Local XP', 'Mevcut Yerel XP')}
+            </span>
+            <p className="font-display text-xl font-black tabular-nums">
+              {localXp.toLocaleString(localeCode)} XP
+            </p>
           </div>
-        )}
+          <div>
+            <span className="text-[11px] font-bold uppercase opacity-60">
+              {t(uiLang, 'Server Lifetime XP', 'Sunucu Toplam XP')}
+            </span>
+            <p className="font-display text-xl font-black tabular-nums">
+              {(data?.inspected.lifetime_xp ?? 0).toLocaleString(localeCode)} XP
+            </p>
+          </div>
+          <div>
+            <span className="text-[11px] font-bold uppercase opacity-60">
+              {t(uiLang, 'Manual Unlocks', 'Manuel Açılanlar')}
+            </span>
+            <p className="mt-1 font-mono text-xs font-bold">
+              {data?.inspected.manual_reward_unlocks.length ?? 0}{' '}
+              {t(uiLang, 'milestones', 'ödül')}
+            </p>
+          </div>
+        </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <input
@@ -315,14 +509,14 @@ export function DeveloperPanel({
             className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/50 bg-rose-500/10 px-4 py-2 text-xs font-extrabold text-rose-700 hover:bg-rose-500/20 dark:text-rose-300 cursor-pointer"
           >
             <MinusCircle className="h-4 w-4" aria-hidden="true" />
-            {t(uiLang, 'Remove XP (Admin Correction)', 'XP Azalt (Yönetici Düzeltmesi)')}
+            {t(uiLang, 'Adjust / Remove XP', 'XP Düzelt / Azalt')}
           </button>
         </div>
 
         {/* Manual Reward Unlock */}
         <div className="border-t border-slate-200/60 pt-4 dark:border-slate-700/60">
           <label className="text-xs font-extrabold opacity-80">
-            {t(uiLang, 'Unlock specific reward milestone', 'Belirli bir ödülü aç')}
+            {t(uiLang, 'Unlock specific reward for testing', 'Test amaçlı belirli bir ödülü aç')}
           </label>
           <div className="mt-2 flex flex-col gap-2 sm:flex-row">
             <select
@@ -332,7 +526,7 @@ export function DeveloperPanel({
             >
               {REWARD_ROAD_MILESTONES.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.xpRequired} XP · {uiLang === 'tr' ? m.titleTr : m.titleEn} ({m.id})
+                  {m.xpRequired} XP · {uiLang === 'tr' ? m.titleTr : m.titleEn}
                 </option>
               ))}
             </select>
@@ -341,7 +535,7 @@ export function DeveloperPanel({
               value={rewardReason}
               onChange={(e) => setRewardReason(e.target.value)}
               placeholder={t(uiLang, 'Reason', 'Sebep')}
-              className="va-input sm:w-44 px-3 py-2 text-xs"
+              className="va-input sm:w-40 px-3 py-2 text-xs"
             />
             <button
               type="button"
@@ -355,19 +549,41 @@ export function DeveloperPanel({
         </div>
       </section>
 
-      {/* Redeem Code Manager */}
+      {/* Shareable Community Redeem Code Manager */}
       <section className="va-card space-y-4 p-5">
-        <h3 className="flex items-center gap-2 font-display text-sm font-black uppercase tracking-wider opacity-80">
-          <Gift className="h-4 w-4 va-accent-text" aria-hidden="true" />
-          {t(uiLang, 'Generate & Manage Redeem Codes', 'Ödül Kodu Oluştur ve Yönet')}
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 font-display text-sm font-black uppercase tracking-wider opacity-80">
+            <Gift className="h-4 w-4 va-accent-text" aria-hidden="true" />
+            {t(uiLang, 'Shareable Campaign Redeem Codes', 'Paylaşılabilir Kampanya XP Kodları')}
+          </h3>
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { c: 'ZEKIMO100', xp: '100' },
+              { c: 'WELCOME250', xp: '250' },
+              { c: 'COMMUNITY500', xp: '500' },
+              { c: 'SPECIAL1000', xp: '1000' },
+            ].map((p) => (
+              <button
+                key={p.c}
+                type="button"
+                onClick={() => {
+                  setCustomCode(p.c);
+                  setCodeXp(p.xp);
+                }}
+                className="va-inset px-2 py-0.5 font-mono text-[10px] font-bold hover:border-[var(--va-accent)] cursor-pointer"
+              >
+                {p.c}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <form onSubmit={(e) => void handleCreateCode(e)} className="grid gap-3 sm:grid-cols-4">
           <input
             type="text"
             value={customCode}
             onChange={(e) => setCustomCode(e.target.value)}
-            placeholder={t(uiLang, 'Auto-random if blank', 'Boşsa rastgele kod')}
+            placeholder={t(uiLang, 'Code (blank = random)', 'Kod (boş = rastgele)')}
             className="va-input px-3 py-2 font-mono text-xs uppercase"
           />
           <input
@@ -384,7 +600,7 @@ export function DeveloperPanel({
             min={1}
             value={codeMaxUses}
             onChange={(e) => setCodeMaxUses(e.target.value)}
-            placeholder={t(uiLang, 'Max uses (blank = ∞)', 'Limit (boş = sınırsız)')}
+            placeholder={t(uiLang, 'Total limit (blank = ∞)', 'Toplam limit (boş = ∞)')}
             className="va-input px-3 py-2 text-xs"
           />
           <input
@@ -393,29 +609,99 @@ export function DeveloperPanel({
             onChange={(e) => setCodeExpiresAt(e.target.value)}
             className="va-input px-3 py-2 text-xs"
           />
+
+          <label className="flex items-center gap-2 text-xs font-bold sm:col-span-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={codeSinglePerUser}
+              onChange={(e) => setCodeSinglePerUser(e.target.checked)}
+              className="h-4 w-4 rounded accent-[var(--va-accent)]"
+            />
+            {t(uiLang, 'Single use per user', 'Kullanıcı başına tek kullanım')}
+          </label>
+
           <button
             type="submit"
-            className="va-btn-primary sm:col-span-4 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-extrabold cursor-pointer"
+            className="va-btn-primary sm:col-span-2 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-extrabold cursor-pointer"
           >
             <PlusCircle className="h-4 w-4" aria-hidden="true" />
-            {t(uiLang, 'Generate New XP Code', 'Yeni XP Kodu Oluştur')}
+            {t(uiLang, 'Create Shareable Code', 'Paylaşılabilir Kod Oluştur')}
           </button>
         </form>
 
         {generatedCode && (
           <div className="va-inset flex flex-wrap items-center justify-between gap-2 border border-emerald-400/50 p-3">
             <span className="font-mono text-sm font-black tracking-wider">{generatedCode}</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => copyShareText(generatedCode, Number(codeXp))}
+                className="va-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer"
+              >
+                {copiedCode ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
+                {copiedCode ? t(uiLang, 'Copied', 'Kopyalandı') : t(uiLang, 'Copy', 'Kopyala')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const shareMsg = `Zekimo XP Code: ${generatedCode} (+${codeXp} XP) — Redeem in Settings!`;
+                  void navigator.clipboard?.writeText(shareMsg);
+                  setMsg({ kind: 'ok', text: t(uiLang, 'Share message copied to clipboard!', 'Paylaşım metni panoya kopyalandı!') });
+                }}
+                className="va-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer"
+              >
+                <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                {t(uiLang, 'Copy Share Post', 'Paylaşım Metni Kopyala')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Inline Edit Drawer */}
+        {editingCode && (
+          <div className="va-inset space-y-2.5 border border-[var(--va-accent)] p-3.5">
+            <div className="flex items-center justify-between text-xs font-extrabold">
+              <span>
+                {t(uiLang, 'Edit code:', 'Kodu düzenle:')} <span className="font-mono">{editingCode.code_preview}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setEditingCode(null)}
+                className="text-xs underline cursor-pointer"
+              >
+                {t(uiLang, 'Cancel', 'İptal')}
+              </button>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <input
+                type="number"
+                min={1}
+                value={editXp}
+                onChange={(e) => setEditXp(e.target.value)}
+                placeholder="XP"
+                className="va-input px-2.5 py-1.5 text-xs font-bold"
+              />
+              <input
+                type="number"
+                min={1}
+                value={editMaxUses}
+                onChange={(e) => setEditMaxUses(e.target.value)}
+                placeholder={t(uiLang, 'Limit (blank = ∞)', 'Limit (boş = ∞)')}
+                className="va-input px-2.5 py-1.5 text-xs"
+              />
+              <input
+                type="datetime-local"
+                value={editExpires}
+                onChange={(e) => setEditExpires(e.target.value)}
+                className="va-input px-2.5 py-1.5 text-xs"
+              />
+            </div>
             <button
               type="button"
-              onClick={() => {
-                void navigator.clipboard?.writeText(generatedCode);
-                setCopiedCode(true);
-                window.setTimeout(() => setCopiedCode(false), 1800);
-              }}
-              className="va-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer"
+              onClick={() => void handleSaveEditedCode()}
+              className="va-btn-primary px-4 py-1.5 text-xs font-extrabold cursor-pointer"
             >
-              {copiedCode ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
-              {copiedCode ? t(uiLang, 'Copied', 'Kopyalandı') : t(uiLang, 'Copy code', 'Kodu kopyala')}
+              {t(uiLang, 'Save Changes', 'Değişiklikleri Kaydet')}
             </button>
           </div>
         )}
@@ -429,7 +715,7 @@ export function DeveloperPanel({
                   <th className="py-2 pr-3">XP</th>
                   <th className="py-2 pr-3">{t(uiLang, 'Uses', 'Kullanım')}</th>
                   <th className="py-2 pr-3">{t(uiLang, 'Status', 'Durum')}</th>
-                  <th className="py-2 text-right">{t(uiLang, 'Action', 'İşlem')}</th>
+                  <th className="py-2 text-right">{t(uiLang, 'Actions', 'İşlemler')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/50 dark:divide-slate-700/50">
@@ -452,19 +738,42 @@ export function DeveloperPanel({
                       </span>
                     </td>
                     <td className="py-2 text-right">
-                      {c.active && (
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => copyShareText(c.code_preview, c.xp_reward)}
+                          title={t(uiLang, 'Copy code', 'Kopyala')}
+                          className="opacity-70 hover:opacity-100 cursor-pointer"
+                        >
+                          <ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingCode(c);
+                            setEditXp(String(c.xp_reward));
+                            setEditMaxUses(c.max_uses !== null ? String(c.max_uses) : '');
+                            setEditExpires(c.expires_at ? c.expires_at.slice(0, 16) : '');
+                          }}
+                          title={t(uiLang, 'Edit code', 'Düzenle')}
+                          className="opacity-70 hover:opacity-100 cursor-pointer"
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
                         <button
                           type="button"
                           onClick={async () => {
-                            await devDeactivateRedeemCode(c.id);
+                            await devUpdateRedeemCode({ codeId: c.id, active: !c.active });
                             await loadData(targetUserId);
                           }}
-                          className="inline-flex items-center gap-1 text-rose-600 hover:underline cursor-pointer"
+                          className={`inline-flex items-center gap-1 font-bold hover:underline cursor-pointer ${
+                            c.active ? 'text-rose-600' : 'text-emerald-600'
+                          }`}
                         >
-                          <Ban className="h-3 w-3" aria-hidden="true" />
-                          {t(uiLang, 'Disable', 'Kapat')}
+                          <Power className="h-3 w-3" aria-hidden="true" />
+                          {c.active ? t(uiLang, 'Disable', 'Pasifleştir') : t(uiLang, 'Enable', 'Aktifleştir')}
                         </button>
-                      )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -474,7 +783,35 @@ export function DeveloperPanel({
         )}
       </section>
 
-      {/* Audit Log & Recent Redemptions */}
+      {/* Redemption History */}
+      {data && (
+        <section className="va-card space-y-3 p-5">
+          <h3 className="flex items-center gap-2 font-display text-sm font-black uppercase tracking-wider opacity-80">
+            <History className="h-4 w-4 va-accent-text" aria-hidden="true" />
+            {t(uiLang, 'Global Redemption History', 'Kod Kullanım Geçmişi')}
+          </h3>
+          {data.redemptions.length === 0 ? (
+            <p className="text-xs opacity-65">{t(uiLang, 'No code redemptions yet.', 'Henüz kod kullanımı yok.')}</p>
+          ) : (
+            <ul className="max-h-48 space-y-1.5 overflow-y-auto text-[11px]">
+              {data.redemptions.map((r) => (
+                <li key={r.id} className="va-inset flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                  <div>
+                    <span className="font-mono font-extrabold">{r.code_preview}</span>
+                    <span className="ml-2 font-bold text-emerald-600 dark:text-emerald-400">+{r.xp_awarded} XP</span>
+                    {r.user_id && <span className="ml-2 font-mono opacity-55">{r.user_id.slice(0, 8)}…</span>}
+                  </div>
+                  <span className="opacity-55 tabular-nums">
+                    {new Date(r.redeemed_at).toLocaleString(localeCode)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {/* Audit Log */}
       {data && (
         <section className="va-card space-y-3 p-5">
           <h3 className="flex items-center gap-2 font-display text-sm font-black uppercase tracking-wider opacity-80">
@@ -512,8 +849,8 @@ export function DeveloperPanel({
         )}
         detail={t(
           uiLang,
-          'Normal users never lose XP. This administrative correction will be permanently logged in the audit trail.',
-          'Normal kullanıcılar hiçbir zaman XP kaybetmez. Bu yönetici düzeltmesi denetim günlüğüne kalıcı olarak kaydedilir.',
+          'This administrative adjustment will be permanently recorded in the audit log.',
+          'Bu yönetici düzeltmesi denetim günlüğüne kalıcı olarak kaydedilir.',
         )}
         confirmLabel={t(uiLang, 'Confirm Removal', 'Azaltmayı Onayla')}
         cancelLabel={t(uiLang, 'Cancel', 'İptal')}

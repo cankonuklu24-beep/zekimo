@@ -15,6 +15,7 @@ import {
   Sparkles,
   Sun,
   Target,
+  Terminal,
   Trash2,
   Type,
   UserRound,
@@ -41,7 +42,14 @@ import { setPref, usePrefs } from '../lib/prefs';
 import { isThemeUnlocked } from '../lib/themeStore';
 import { AVATAR_CATALOG, getWallpapersForTheme } from '../lib/cosmetics';
 import { getXpRequirementForAvatar, getXpRequirementForWallpaper } from '../lib/rewardRoad';
+import {
+  activateDeveloperAccess,
+  translateProgressionError,
+  type CodeRedemptionRecord,
+} from '../lib/progressionApi';
 import { ThemeMiniPreview } from './ThemePreview';
+import { RedeemCodePanel } from './RedeemCodePanel';
+import { DeveloperPanel } from './DeveloperPanel';
 
 interface SettingsViewProps {
   uiLang: UiLanguage;
@@ -65,6 +73,15 @@ interface SettingsViewProps {
   onOpenThemeStore?: () => void;
   /** Free or Premium, and AI decks left (signed-in users) */
   planLabel?: string | null;
+  /** Normal-user Redeem Code & separate hidden Developer Mode props */
+  signedIn?: boolean;
+  isDeveloper?: boolean;
+  serverUserId?: string | null;
+  redemptions?: CodeRedemptionRecord[];
+  onRedeemXpAwarded?: (awarded: number, serverLifetimeXp: number) => void;
+  onDeveloperActivated?: () => void;
+  onRefreshServerState?: () => Promise<void>;
+  onDevSelfProgressionUpdated?: (newXp: number | null, manualUnlocks?: string[]) => void;
 }
 
 export function SettingsView({
@@ -86,6 +103,14 @@ export function SettingsView({
   xpTotal = 0,
   onOpenThemeStore,
   planLabel,
+  signedIn = false,
+  isDeveloper = false,
+  serverUserId = null,
+  redemptions = [],
+  onRedeemXpAwarded,
+  onDeveloperActivated,
+  onRefreshServerState,
+  onDevSelfProgressionUpdated,
 }: SettingsViewProps) {
   const prefs = usePrefs();
   const pwa = usePwaInstall();
@@ -128,6 +153,36 @@ export function SettingsView({
   } | null>(null);
   const [previewInputValue, setPreviewInputValue] = useState('el corazón');
   const [resetFeedback, setResetFeedback] = useState(false);
+  const [devCodeInput, setDevCodeInput] = useState('');
+  const [devBusy, setDevBusy] = useState(false);
+  const [devStatus, setDevStatus] = useState<{ kind: 'ok' | 'err'; msg: string } | null>(null);
+  const [devPanelOpen, setDevPanelOpen] = useState(false);
+
+  const handleActivateDeveloper = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!devCodeInput.trim() || devBusy) return;
+    setDevBusy(true);
+    setDevStatus(null);
+    try {
+      await activateDeveloperAccess(devCodeInput.trim());
+      setDevCodeInput('');
+      setDevStatus({
+        kind: 'ok',
+        msg: t(
+          uiLang,
+          'Developer authorization verified on server. Developer Panel unlocked.',
+          'Geliştirici yetkisi sunucuda doğrulandı. Geliştirici Paneli açıldı.',
+        ),
+      });
+      onDeveloperActivated?.();
+      setDevPanelOpen(true);
+      await onRefreshServerState?.();
+    } catch (err) {
+      setDevStatus({ kind: 'err', msg: translateProgressionError(err, uiLang) });
+    } finally {
+      setDevBusy(false);
+    }
+  };
 
   useEffect(() => {
     return () => {
@@ -604,6 +659,28 @@ export function SettingsView({
             })}
           </div>
         </section>
+      )}
+
+      {/* Redeem Code (Normal Users — lives exclusively in Settings) */}
+      {onRedeemXpAwarded && onRefreshServerState && (
+        <RedeemCodePanel
+          uiLang={uiLang}
+          signedIn={signedIn}
+          redemptions={redemptions}
+          onRequestSignIn={onOpenAccount}
+          onXpAwarded={onRedeemXpAwarded}
+          onRefreshState={onRefreshServerState}
+        />
+      )}
+
+      {/* Dedicated Developer Panel (shown when server-verified developer toggles it open) */}
+      {isDeveloper && serverUserId && devPanelOpen && onDevSelfProgressionUpdated && (
+        <DeveloperPanel
+          uiLang={uiLang}
+          currentUserId={serverUserId}
+          localXp={xpTotal}
+          onSelfProgressionUpdated={onDevSelfProgressionUpdated}
+        />
       )}
 
       {/* Course pictures + menu icons */}
@@ -1512,6 +1589,79 @@ export function SettingsView({
               )}
             </div>
           </div>
+        </section>
+
+        {/* Separate Hidden Developer Access (decoupled from normal Redeem Code) */}
+        <section className="va-card p-5 space-y-3">
+          <details className="group/dev">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-bold opacity-70 hover:opacity-100 [&::-webkit-details-marker]:hidden">
+              <span className="inline-flex items-center gap-2">
+                <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                {t(uiLang, 'Developer Access', 'Geliştirici Erişimi')}
+              </span>
+              <span className="text-sm font-black transition-transform group-open/dev:rotate-90" aria-hidden="true">›</span>
+            </summary>
+
+            <div className="mt-3 space-y-3 border-t border-slate-200/60 pt-3 dark:border-slate-700/60">
+              {isDeveloper && serverUserId ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                    {t(uiLang, 'Developer mode active (server verified).', 'Geliştirici modu aktif (sunucu doğrulamalı).')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDevPanelOpen((o) => !o)}
+                    className="va-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-extrabold cursor-pointer"
+                  >
+                    <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                    {devPanelOpen
+                      ? t(uiLang, 'Hide Developer Panel', 'Geliştirici Panelini Gizle')
+                      : t(uiLang, 'Open Developer Panel', 'Geliştirici Panelini Aç')}
+                  </button>
+                </div>
+              ) : !signedIn ? (
+                <p className="text-xs opacity-70">
+                  {t(
+                    uiLang,
+                    'Sign in to verify developer authorization on the backend.',
+                    'Sunucu tarafında geliştirici yetkisini doğrulamak için giriş yap.',
+                  )}
+                </p>
+              ) : (
+                <form onSubmit={(e) => void handleActivateDeveloper(e)} className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="password"
+                    value={devCodeInput}
+                    onChange={(e) => setDevCodeInput(e.target.value)}
+                    placeholder={t(uiLang, 'Developer access code', 'Geliştirici erişim kodu')}
+                    autoComplete="off"
+                    disabled={devBusy}
+                    className="va-input flex-1 px-3 py-2 font-mono text-xs"
+                  />
+                  <button
+                    type="submit"
+                    disabled={devBusy || devCodeInput.trim().length < 6}
+                    className="va-btn-secondary px-4 py-2 text-xs font-extrabold disabled:opacity-45 cursor-pointer"
+                  >
+                    {devBusy ? t(uiLang, 'Verifying…', 'Doğrulanıyor…') : t(uiLang, 'Verify', 'Doğrula')}
+                  </button>
+                </form>
+              )}
+
+              {devStatus && (
+                <p
+                  role={devStatus.kind === 'err' ? 'alert' : 'status'}
+                  className={`text-xs font-bold ${
+                    devStatus.kind === 'ok'
+                      ? 'text-emerald-700 dark:text-emerald-300'
+                      : 'text-rose-600 dark:text-rose-400'
+                  }`}
+                >
+                  {devStatus.msg}
+                </p>
+              )}
+            </div>
+          </details>
         </section>
 
       </div>

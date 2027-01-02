@@ -13,20 +13,15 @@ export interface ServerProgressionState {
   is_developer: boolean;
   lifetime_xp: number;
   manual_reward_unlocks: string[];
+  dashboard_layout: unknown | null;
   redemptions: CodeRedemptionRecord[];
 }
 
-export type RedeemCodeResponse =
-  | {
-      kind: 'developer_activated';
-      is_developer: true;
-    }
-  | {
-      kind: 'xp_awarded';
-      xp_awarded: number;
-      new_lifetime_xp: number;
-      code_preview: string;
-    };
+export interface NormalRedeemResponse {
+  xp_awarded: number;
+  new_lifetime_xp: number;
+  code_preview: string;
+}
 
 export interface DevRedeemCodeRow {
   id: string;
@@ -34,6 +29,7 @@ export interface DevRedeemCodeRow {
   xp_reward: number;
   max_uses: number | null;
   uses_count: number;
+  single_use_per_user: boolean;
   expires_at: string | null;
   active: boolean;
   created_at: string;
@@ -55,6 +51,11 @@ export interface DevDashboardData {
     manual_reward_unlocks: string[];
     updated_at: string;
   };
+  max_xp_code: {
+    configured: boolean;
+    enabled: boolean;
+    max_xp: number;
+  };
   codes: DevRedeemCodeRow[];
   redemptions: CodeRedemptionRecord[];
   audit_logs: DevAuditLogRow[];
@@ -64,17 +65,32 @@ export function translateProgressionError(err: unknown, uiLang: 'en' | 'tr'): st
   const msg = err instanceof Error ? err.message : String(err ?? '');
   if (msg.includes('AUTH_REQUIRED')) {
     return uiLang === 'tr'
-      ? 'Kod kullanmak için önce Zekimo hesabınla giriş yapmalısın.'
-      : 'Please sign in with your Zekimo account before redeeming a code.';
+      ? 'Bu işlem için önce Zekimo hesabınla giriş yapmalısın.'
+      : 'Please sign in with your Zekimo account first.';
+  }
+  if (msg.includes('INVALID_DEV_CODE')) {
+    return uiLang === 'tr'
+      ? 'Geliştirici erişim kodu doğrulanamadı.'
+      : 'Developer access code could not be verified.';
+  }
+  if (msg.includes('INVALID_MAX_XP_CODE')) {
+    return uiLang === 'tr'
+      ? 'MAX XP geliştirici kodu geçersiz.'
+      : 'MAX XP developer code is invalid.';
+  }
+  if (msg.includes('MAX_XP_CODE_DISABLED')) {
+    return uiLang === 'tr'
+      ? 'MAX XP geliştirici kodu şu anda pasif durumda.'
+      : 'The MAX XP developer code is currently disabled.';
   }
   if (msg.includes('INVALID_CODE')) {
     return uiLang === 'tr'
-      ? 'Geçersiz veya devre dışı bırakılmış kod.'
+      ? 'Geçersiz veya pasif kod.'
       : 'Invalid or inactive redeem code.';
   }
   if (msg.includes('CODE_EXPIRED')) {
     return uiLang === 'tr'
-      ? 'Bu kodun süresi dolmuş.'
+      ? 'Bu kodun son kullanma tarihi dolmuş.'
       : 'This redeem code has expired.';
   }
   if (msg.includes('CODE_LIMIT_REACHED')) {
@@ -84,8 +100,8 @@ export function translateProgressionError(err: unknown, uiLang: 'en' | 'tr'): st
   }
   if (msg.includes('ALREADY_REDEEMED')) {
     return uiLang === 'tr'
-      ? 'Bu tek kullanımlık kodu zaten kullandın.'
-      : 'You have already redeemed this single-use code.';
+      ? 'Bu kodu daha önce kullandın.'
+      : 'You have already redeemed this code.';
   }
   if (msg.includes('FORBIDDEN')) {
     return uiLang === 'tr'
@@ -104,8 +120,8 @@ export function translateProgressionError(err: unknown, uiLang: 'en' | 'tr'): st
 }
 
 /**
- * Fetches server-authoritative progression state & developer authorization.
- * Never trusts any frontend-only developer flag.
+ * Fetches server-authoritative progression state, developer authorization,
+ * redemption history, and cloud dashboard grid layout.
  */
 export async function fetchServerProgressionState(): Promise<ServerProgressionState | null> {
   if (!cloud) return null;
@@ -119,16 +135,54 @@ export async function fetchServerProgressionState(): Promise<ServerProgressionSt
 }
 
 /**
- * Submits a user-entered code to the backend RPC.
- * Handles both XP redemption codes and the hidden developer activation code server-side.
+ * Normal user XP code redemption (Settings -> Redeem Code).
+ * Strictly separated from developer activation and MAX XP developer codes.
  */
-export async function submitRedeemCode(rawCode: string): Promise<RedeemCodeResponse> {
+export async function redeemXpCode(rawCode: string): Promise<NormalRedeemResponse> {
   if (!cloud) throw new Error('AUTH_REQUIRED');
-  const { data, error } = await cloud.rpc('redeem_code_or_activate_dev', {
+  const { data, error } = await cloud.rpc('redeem_xp_code', {
     p_code: rawCode.trim(),
   });
   if (error) throw new Error(error.message);
-  return data as RedeemCodeResponse;
+  return data as NormalRedeemResponse;
+}
+
+/**
+ * Separate hidden Developer Access activation RPC.
+ * Secret hash lives exclusively in Supabase (`developer_secrets`); zero frontend secrets.
+ */
+export async function activateDeveloperAccess(rawCode: string): Promise<{ is_developer: boolean }> {
+  if (!cloud) throw new Error('AUTH_REQUIRED');
+  const { data, error } = await cloud.rpc('activate_developer_access', {
+    p_code: rawCode.trim(),
+  });
+  if (error) throw new Error(error.message);
+  return data as { is_developer: boolean };
+}
+
+/**
+ * Special MAX XP Developer Code RPC — restricted strictly to server-verified developers.
+ */
+export async function redeemMaxXpDeveloperCode(
+  rawCode: string,
+  allRewardIds: string[],
+): Promise<{ lifetime_xp: number; manual_reward_unlocks: string[] }> {
+  if (!cloud) throw new Error('AUTH_REQUIRED');
+  const { data, error } = await cloud.rpc('redeem_max_xp_developer_code', {
+    p_code: rawCode.trim(),
+    p_all_reward_ids: allRewardIds,
+  });
+  if (error) throw new Error(error.message);
+  return data as { lifetime_xp: number; manual_reward_unlocks: string[] };
+}
+
+export async function saveCloudDashboardLayout(layout: unknown[]): Promise<void> {
+  if (!cloud) return;
+  try {
+    await cloud.rpc('save_my_dashboard_layout', { p_layout: layout });
+  } catch {
+    // Offline or unauthenticated: localStorage still persists locally
+  }
 }
 
 export async function fetchDevDashboardData(targetUserId?: string): Promise<DevDashboardData> {
@@ -192,12 +246,14 @@ export async function devCreateRedeemCode(params: {
   xpReward: number;
   maxUses: number | null;
   expiresAt: string | null;
+  singleUsePerUser?: boolean;
 }): Promise<{
   id: string;
   code: string;
   code_preview: string;
   xp_reward: number;
   max_uses: number | null;
+  single_use_per_user: boolean;
   expires_at: string | null;
 }> {
   if (!cloud) throw new Error('AUTH_REQUIRED');
@@ -206,6 +262,7 @@ export async function devCreateRedeemCode(params: {
     p_xp_reward: Math.round(params.xpReward),
     p_max_uses: params.maxUses,
     p_expires_at: params.expiresAt,
+    p_single_use_per_user: params.singleUsePerUser ?? true,
   });
   if (error) throw new Error(error.message);
   return data as {
@@ -214,14 +271,45 @@ export async function devCreateRedeemCode(params: {
     code_preview: string;
     xp_reward: number;
     max_uses: number | null;
+    single_use_per_user: boolean;
     expires_at: string | null;
   };
 }
 
-export async function devDeactivateRedeemCode(codeId: string): Promise<void> {
+export async function devUpdateRedeemCode(params: {
+  codeId: string;
+  xpReward?: number;
+  maxUses?: number | null;
+  clearMaxUses?: boolean;
+  expiresAt?: string | null;
+  clearExpiresAt?: boolean;
+  active?: boolean;
+}): Promise<DevRedeemCodeRow> {
   if (!cloud) throw new Error('AUTH_REQUIRED');
-  const { error } = await cloud.rpc('dev_deactivate_redeem_code', {
-    p_code_id: codeId,
+  const { data, error } = await cloud.rpc('dev_update_redeem_code', {
+    p_code_id: params.codeId,
+    p_xp_reward: params.xpReward ?? null,
+    p_max_uses: params.maxUses ?? null,
+    p_clear_max_uses: params.clearMaxUses ?? false,
+    p_expires_at: params.expiresAt ?? null,
+    p_clear_expires_at: params.clearExpiresAt ?? false,
+    p_active: params.active ?? null,
   });
   if (error) throw new Error(error.message);
+  return data as DevRedeemCodeRow;
+}
+
+export async function devManageMaxXpCode(params: {
+  enabled: boolean;
+  maxXp?: number;
+  newCode?: string;
+}): Promise<{ enabled: boolean; max_xp: number; rotated: boolean }> {
+  if (!cloud) throw new Error('AUTH_REQUIRED');
+  const { data, error } = await cloud.rpc('dev_manage_max_xp_code', {
+    p_enabled: params.enabled,
+    p_max_xp: params.maxXp ?? 10000,
+    p_new_code: params.newCode?.trim() || null,
+  });
+  if (error) throw new Error(error.message);
+  return data as { enabled: boolean; max_xp: number; rotated: boolean };
 }

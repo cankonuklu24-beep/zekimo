@@ -37,6 +37,7 @@ import { KANA_DECK_ID, isReadingKind, isScriptLanguage } from '../lib/scriptCour
 import { COURSE_ICON, deckIconUrl, iconUrl, pin, pinKey, unpin, usePins } from '../lib/pins';
 import type { UserDailyBreakdownMap, UserHourlyActivityMap } from '../lib/activityLog';
 import type { DashboardWidgetId } from '../lib/widgetStore';
+import type { DashboardGridItem } from '../lib/dashboardGrid';
 import { DashboardSection } from './widgets/DashboardSection';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -374,9 +375,9 @@ interface HomeViewProps {
   onStartDeck: (deck: VocabularyDeck) => void;
   hourlyBuckets: UserHourlyActivityMap;
   dailyBreakdown: UserDailyBreakdownMap;
-  activeWidgets: DashboardWidgetId[];
+  gridLayout: DashboardGridItem[];
   unlockedWidgetIds: DashboardWidgetId[];
-  onChangeDashboardWidgets: (next: DashboardWidgetId[]) => void;
+  onChangeGridLayout: (next: DashboardGridItem[]) => void;
   onRestoreDefaultWidgets: () => void;
   onOpenWidgetStore: () => void;
 }
@@ -401,9 +402,9 @@ export function HomeView({
   onStartDeck,
   hourlyBuckets,
   dailyBreakdown,
-  activeWidgets,
+  gridLayout,
   unlockedWidgetIds,
-  onChangeDashboardWidgets,
+  onChangeGridLayout,
   onRestoreDefaultWidgets,
   onOpenWidgetStore,
 }: HomeViewProps) {
@@ -729,7 +730,7 @@ export function HomeView({
         )}
       </div>
 
-      {/* Row 3: Customizable Analytics Dashboard (fits above the fold in default mode) */}
+      {/* Row 3: Customizable 2D Grid Analytics Dashboard */}
       <DashboardSection
         uiLang={uiLang}
         dailyStats={dailyStats}
@@ -739,9 +740,9 @@ export function HomeView({
         decks={allDecks}
         entries={entries}
         streak={streak}
-        activeWidgets={activeWidgets}
+        gridLayout={gridLayout}
         unlockedWidgetIds={unlockedWidgetIds}
-        onChangeWidgets={onChangeDashboardWidgets}
+        onChangeGridLayout={onChangeGridLayout}
         onRestoreDefaults={onRestoreDefaultWidgets}
         onOpenWidgetStore={onOpenWidgetStore}
         immersiveMode={immersiveMode}
