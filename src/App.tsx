@@ -267,8 +267,7 @@ export default function App() {
   const [dailyBreakdown, setDailyBreakdown] = useState<UserDailyBreakdownMap>(() =>
     loadUserDailyBreakdown(workspace.activeUserId),
   );
-  const [storeSection, setStoreSection] = useState<RewardRoadTab>('road');
-  const [collectionSection, setCollectionSection] = useState<'themes' | 'wallpapers' | 'avatars' | 'widgets' | 'history'>('themes');
+  const [storeSection, setStoreSection] = useState<RewardRoadTab>('full-road');
   const [rewardModalQueue, setRewardModalQueue] = useState<RewardMilestone[]>([]);
   const [unlockedMilestoneIds, setUnlockedMilestoneIds] = useState<string[]>([]);
   const [unlockedAvatarIds, setUnlockedAvatarIds] = useState<string[]>([]);
@@ -301,15 +300,8 @@ export default function App() {
   const uiLang: UiLanguage = baseLang(locale);
   const theme: ThemeMode = colorMode;
 
-  const lastNonStoreTabRef = useRef<AppTab>('home');
-
   const navigateTab = useCallback((next: AppTab) => {
-    setActiveTab((prev) => {
-      if (prev !== 'store' && next === 'store') {
-        lastNonStoreTabRef.current = prev;
-      }
-      return next;
-    });
+    setActiveTab(next);
     setGame(null);
     if (typeof window !== 'undefined') {
       const targetHash = `#${next}`;
@@ -318,11 +310,6 @@ export default function App() {
       }
     }
   }, []);
-
-  const handleExitRewardRoad = useCallback(() => {
-    const target = lastNonStoreTabRef.current === 'store' ? 'home' : lastNonStoreTabRef.current;
-    navigateTab(target);
-  }, [navigateTab]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -1039,14 +1026,13 @@ export default function App() {
   ];
 
   const { navIcons, dndMode, immersiveMode, compactSidebar } = usePrefs();
-  const isCompactSidebar = immersiveMode && compactSidebar;
-  const isFullscreenRewardRoad = activeTab === 'store';
+  const isFloatingNav = immersiveMode && compactSidebar;
   const dndModeRef = useRef(dndMode);
   dndModeRef.current = dndMode;
 
   const sidebarNavItems: Array<{ id: AppTab; label: string; icon: typeof House; color: string }> = [
     ...navItems.slice(0, 5),
-    { id: 'store', label: t(uiLang, 'Rewards', 'Ödül Yolu'), icon: Palette, color: '#F59E0B' },
+    { id: 'store', label: t(uiLang, 'Themes', 'Temalar'), icon: Palette, color: '#F59E0B' },
     navItems[5],
   ];
 
@@ -1189,14 +1175,13 @@ export default function App() {
 
   const openThemeStore = useCallback(() => {
     setHasNewThemeUnlock(false);
-    setStoreSection('road');
+    setStoreSection('full-road');
     navigateTab('store');
   }, [navigateTab]);
 
   const openWidgetStore = useCallback(() => {
     setHasNewThemeUnlock(false);
-    setStoreSection('collection');
-    setCollectionSection('widgets');
+    setStoreSection('widgets');
     navigateTab('store');
   }, [navigateTab]);
 
@@ -1295,8 +1280,8 @@ export default function App() {
     setShowOnboarding(false);
     setShowOnboardingPrompt(false);
   }, [session]);
-  // Lessons, games, and fullscreen Reward Road take the full viewport without surrounding chrome
-  const immersive = activeTab === 'study' || game !== null || isFullscreenRewardRoad;
+  // Lessons and games take the full viewport without surrounding chrome (Reward Road keeps nav visible)
+  const immersive = activeTab === 'study' || game !== null;
   const startCourse = (dir: StudyDirection, deckId?: string) => {
     const deck = deckId ? activeDecks.find((d) => d.id === deckId) : undefined;
     if (deck) {
@@ -1325,13 +1310,62 @@ export default function App() {
       <ThemeBackdrop />
 
       <div className="flex min-h-screen">
-        {/* Sidebar (hidden during fullscreen Reward Road; collapses smoothly to icon rail in Immersive Mode) */}
-        {!isFullscreenRewardRoad && (
-        <aside
-          className={`osmo-sidebar sticky top-0 hidden h-screen shrink-0 flex-col px-3 py-5 transition-[width] duration-200 ease-out md:flex ${
-            isCompactSidebar ? 'w-[84px]' : 'w-[84px] lg:w-60'
-          }`}
-        >
+        {/* Desktop/Tablet navigation: either ultra-compact floating dock (Immersive + Compact ON) or standard sidebar */}
+        {!immersive && isFloatingNav ? (
+          <nav
+            data-testid="floating-immersive-nav"
+            aria-label={t(uiLang, 'Primary Navigation', 'Ana Gezinme')}
+            className="va-floating-dock fixed left-3.5 top-1/2 z-30 hidden -translate-y-1/2 flex-col items-center gap-1.5 p-2 md:flex"
+          >
+            {sidebarNavItems.map((item) => {
+              const Icon = item.icon;
+              const showUnreadBadge = item.id === 'progress' && pendingNotificationIds.length > 0;
+              const unreadLabel =
+                pendingNotificationIds.length > 99 ? '99+' : String(pendingNotificationIds.length);
+              const accessibleLabel = showUnreadBadge
+                ? `${item.label} (${t(
+                    uiLang,
+                    `${pendingNotificationIds.length} unread rewards`,
+                    `${pendingNotificationIds.length} okunmamış ödül`,
+                  )})`
+                : item.label;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (item.id === 'store') setHasNewThemeUnlock(false);
+                    navigateTab(item.id);
+                  }}
+                  aria-current={activeTab === item.id ? 'page' : undefined}
+                  aria-label={accessibleLabel}
+                  title={item.label}
+                  className="va-floating-dock-btn cursor-pointer"
+                >
+                  <span
+                    className={`osmo-nav-icon ${navIcons === 'theme' ? 'osmo-nav-icon-theme' : ''}`}
+                    style={navIcons === 'colour' ? { backgroundColor: item.color } : undefined}
+                  >
+                    <Icon className="h-[18px] w-[18px]" strokeWidth={2.5} aria-hidden="true" />
+                  </span>
+                  {showUnreadBadge && (
+                    <span
+                      data-testid="floating-nav-unread-badge"
+                      aria-hidden="true"
+                      className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-black leading-none text-white shadow-sm ring-2 ring-white dark:ring-slate-900 tabular-nums"
+                    >
+                      {unreadLabel}
+                    </span>
+                  )}
+                  <span role="tooltip" className="va-dock-tooltip">
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+        ) : !immersive ? (
+        <aside className="osmo-sidebar sticky top-0 hidden h-screen w-[84px] shrink-0 flex-col px-3 py-5 transition-[width] duration-200 ease-out md:flex lg:w-60">
           <a
             href="#home"
             onClick={(e) => {
@@ -1340,22 +1374,12 @@ export default function App() {
             }}
             aria-label="Zekimo"
             title="Zekimo"
-            className={`mb-4 shrink-0 leading-none ${
-              isCompactSidebar
-                ? 'flex items-center justify-center py-1 va-accent-text'
-                : 'flex items-center justify-center py-1 va-accent-text lg:block lg:px-3 lg:py-0 lg:text-[2rem]'
-            }`}
+            className="mb-4 flex shrink-0 items-center justify-center py-1 leading-none va-accent-text lg:block lg:px-3 lg:py-0 lg:text-[2rem]"
           >
-            {isCompactSidebar ? (
-              <OsmoMark className="h-8 w-8" />
-            ) : (
-              <>
-                <OsmoMark className="h-8 w-8 lg:hidden" />
-                <span className="hidden lg:inline">
-                  <OsmoWordmark />
-                </span>
-              </>
-            )}
+            <OsmoMark className="h-8 w-8 lg:hidden" />
+            <span className="hidden lg:inline">
+              <OsmoWordmark />
+            </span>
           </a>
           <XpCounter
             xp={activeProfile.xp_total}
@@ -1364,7 +1388,6 @@ export default function App() {
             nextReward={nextRewardMilestone}
             unseenRewardCount={pendingNotificationIds.length}
             variant="sidebar"
-            collapsed={isCompactSidebar}
             onClick={openThemeStore}
             hasNewUnlock={hasNewThemeUnlock}
           />
@@ -1382,9 +1405,7 @@ export default function App() {
                   aria-current={activeTab === item.id ? 'page' : undefined}
                   aria-label={item.label}
                   title={item.label}
-                  className={`osmo-nav-link relative cursor-pointer justify-center ${
-                    isCompactSidebar ? '' : 'lg:justify-start'
-                  }`}
+                  className="osmo-nav-link relative cursor-pointer justify-center lg:justify-start"
                 >
                   <span
                     className={`osmo-nav-icon ${navIcons === 'theme' ? 'osmo-nav-icon-theme' : ''}`}
@@ -1392,8 +1413,8 @@ export default function App() {
                   >
                     <Icon className="h-[18px] w-[18px]" strokeWidth={2.5} aria-hidden="true" />
                   </span>
-                  {!isCompactSidebar && <span className="hidden lg:inline">{item.label}</span>}
-                  {item.id === 'store' && hasNewThemeUnlock && !isCompactSidebar && (
+                  <span className="hidden lg:inline">{item.label}</span>
+                  {item.id === 'store' && hasNewThemeUnlock && (
                     <span
                       aria-hidden="true"
                       className="ml-auto hidden h-2.5 w-2.5 rounded-full bg-emerald-500 lg:inline-block"
@@ -1415,34 +1436,30 @@ export default function App() {
               className="va-btn-secondary inline-flex items-center justify-center gap-2 px-3 py-2.5 text-sm cursor-pointer"
             >
               <Heart className="h-4 w-4 text-rose-500" fill="currentColor" aria-hidden="true" />
-              {!isCompactSidebar && <span className="hidden lg:inline">{t(uiLang, 'Support Zekimo', 'Destekle')}</span>}
+              <span className="hidden lg:inline">{t(uiLang, 'Support Zekimo', 'Destekle')}</span>
             </button>
             )}
-            <div className={`flex items-center gap-2 ${isCompactSidebar ? 'flex-col' : ''}`}>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
                 aria-label={accountLabel}
                 title={accountLabel}
-                className={`flex min-w-0 items-center gap-2 rounded-xl p-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer ${
-                  isCompactSidebar ? 'justify-center' : 'flex-1 justify-center lg:justify-start'
-                }`}
+                className="flex min-w-0 flex-1 items-center justify-center gap-2 rounded-xl p-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer lg:justify-start"
               >
                 <AvatarImage
                   avatarId={selectedAvatarId}
                   fallbackInitial={accountInitial}
                   sizeClass="h-9 w-9"
                 />
-                {!isCompactSidebar && (
-                  <span className="hidden min-w-0 lg:block">
-                    <span className="block truncate text-sm font-extrabold text-slate-900 dark:text-slate-100">
-                      {activeProfile.display_name}
-                    </span>
-                    <span className="block truncate text-xs font-semibold text-slate-500">
-                      {cloudEnabled && !session ? t(uiLang, 'Guest · sign in', 'Misafir · giriş yap') : `@${activeProfile.username}`}
-                    </span>
+                <span className="hidden min-w-0 lg:block">
+                  <span className="block truncate text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                    {activeProfile.display_name}
                   </span>
-                )}
+                  <span className="block truncate text-xs font-semibold text-slate-500">
+                    {cloudEnabled && !session ? t(uiLang, 'Guest · sign in', 'Misafir · giriş yap') : `@${activeProfile.username}`}
+                  </span>
+                </span>
               </button>
               <button
                 type="button"
@@ -1457,22 +1474,20 @@ export default function App() {
                     ? t(uiLang, 'Switch to light mode', 'Açık moda geç')
                     : t(uiLang, 'Switch to dark mode', 'Koyu moda geç')
                 }
-                className={`h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer ${
-                  isCompactSidebar ? 'flex' : 'hidden lg:flex'
-                }`}
+                className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer lg:flex"
               >
                 {theme === 'light' ? <Moon className="h-4 w-4" aria-hidden="true" /> : <Sun className="h-4 w-4" aria-hidden="true" />}
               </button>
             </div>
           </div>
         </aside>
-        )}
+        ) : null}
 
-        <div className="min-w-0 flex-1">
-          {/* Phone top bar */}
+        <div className={`min-w-0 flex-1 ${!immersive && isFloatingNav ? 'md:pl-[84px]' : ''}`}>
+          {/* Phone top bar (hidden during study/games and when floating immersive dock is active) */}
           <header
             className={`va-header sticky top-0 z-30 items-center justify-between gap-3 px-4 py-2 md:hidden ${
-              immersive ? 'hidden' : 'flex'
+              immersive || isFloatingNav ? 'hidden' : 'flex'
             }`}
           >
             <a
@@ -1556,11 +1571,9 @@ export default function App() {
           )}
 
       <main
-        className={
-          isFullscreenRewardRoad
-            ? 'w-full min-h-[100dvh]'
-            : `mx-auto max-w-5xl px-4 sm:px-6 md:pb-6 ${!immersive && !session ? 'md:pt-2' : 'md:pt-5'} ${immersive ? 'pb-6 pt-3' : 'pb-24 pt-4'}`
-        }
+        className={`mx-auto ${activeTab === 'store' ? 'max-w-6xl' : 'max-w-5xl'} px-4 sm:px-6 md:pb-6 ${
+          !immersive && !session ? 'md:pt-2' : 'md:pt-4'
+        } ${immersive ? 'pb-6 pt-3' : 'pb-24 pt-3'}`}
       >
         <Suspense fallback={<div className="py-16 text-center text-sm font-bold text-slate-400">…</div>}>
         <AnimatePresence>
@@ -1932,8 +1945,8 @@ export default function App() {
             activeDashboardWidgets={activeDashboardWidgetIds}
             selectedAvatarId={selectedAvatarId}
             initialTab={storeSection}
-            initialCollectionSection={collectionSection}
-            onExit={handleExitRewardRoad}
+            onChangeTab={setStoreSection}
+            onOpenDashboard={() => navigateTab('home')}
             onSelectAvatar={handleSelectAvatar}
             onToggleDashboardWidget={handleToggleDashboardWidget}
             onClaimMilestone={handleClaimMilestone}
@@ -2088,28 +2101,75 @@ export default function App() {
         </div>
       </div>
 
-      {/* Phone bottom tab bar */}
-      <nav
-        aria-label={t(uiLang, 'Primary Navigation', 'Ana Gezinme')}
-        className={`osmo-tabbar fixed inset-x-0 bottom-0 z-30 md:hidden ${immersive ? 'hidden' : 'flex'}`}
-      >
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => navigateTab(item.id)}
-              aria-current={activeTab === item.id ? 'page' : undefined}
-              aria-label={item.label}
-              title={item.label}
-              className="osmo-tab cursor-pointer"
-            >
-              <Icon className="h-7 w-7" strokeWidth={2.4} aria-hidden="true" />
-            </button>
-          );
-        })}
-      </nav>
+      {/* Phone navigation: compact floating bottom dock (Immersive + Compact ON) or standard bottom tab bar */}
+      {!immersive && isFloatingNav ? (
+        <nav
+          data-testid="floating-immersive-nav-mobile"
+          aria-label={t(uiLang, 'Primary Navigation', 'Ana Gezinme')}
+          className="va-floating-dock va-floating-dock-mobile fixed left-1/2 z-30 flex -translate-x-1/2 items-center gap-0.5 px-1.5 py-1 md:hidden"
+        >
+          {sidebarNavItems.map((item) => {
+            const Icon = item.icon;
+            const showUnreadBadge = item.id === 'progress' && pendingNotificationIds.length > 0;
+            const unreadLabel =
+              pendingNotificationIds.length > 99 ? '99+' : String(pendingNotificationIds.length);
+            const accessibleLabel = showUnreadBadge
+              ? `${item.label} (${t(
+                  uiLang,
+                  `${pendingNotificationIds.length} unread rewards`,
+                  `${pendingNotificationIds.length} okunmamış ödül`,
+                )})`
+              : item.label;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (item.id === 'store') setHasNewThemeUnlock(false);
+                  navigateTab(item.id);
+                }}
+                aria-current={activeTab === item.id ? 'page' : undefined}
+                aria-label={accessibleLabel}
+                title={item.label}
+                className="va-floating-dock-btn cursor-pointer"
+              >
+                <Icon className="h-5 w-5" strokeWidth={2.4} aria-hidden="true" />
+                {showUnreadBadge && (
+                  <span
+                    data-testid="floating-nav-unread-badge-mobile"
+                    aria-hidden="true"
+                    className="absolute right-0.5 top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-black leading-none text-white shadow-sm tabular-nums"
+                  >
+                    {unreadLabel}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      ) : (
+        <nav
+          aria-label={t(uiLang, 'Primary Navigation', 'Ana Gezinme')}
+          className={`osmo-tabbar fixed inset-x-0 bottom-0 z-30 md:hidden ${immersive ? 'hidden' : 'flex'}`}
+        >
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateTab(item.id)}
+                aria-current={activeTab === item.id ? 'page' : undefined}
+                aria-label={item.label}
+                title={item.label}
+                className="osmo-tab cursor-pointer"
+              >
+                <Icon className="h-7 w-7" strokeWidth={2.4} aria-hidden="true" />
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       {authModalOpen && (
       <Suspense fallback={null}>
