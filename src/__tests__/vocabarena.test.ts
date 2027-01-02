@@ -342,8 +342,8 @@ import {
   validateBackgroundImageFile,
 } from '../lib/customization';
 
-describe('Zekimo Customization System (7 Themes, Font Pairings, Validation & Persistence)', () => {
-  it('defines all 7 distinct themes (no Frosted Glass) and exact theme-default font pairings', () => {
+describe('Zekimo Customization System (8 Themes, Font Pairings, Validation & Persistence)', () => {
+  it('defines all 8 distinct themes (including Christmas) and exact theme-default font pairings', () => {
     expect(VISUAL_THEMES.map((t) => t.id)).toEqual([
       'osmo',
       'liquid-glass',
@@ -351,6 +351,7 @@ describe('Zekimo Customization System (7 Themes, Font Pairings, Validation & Per
       'neon',
       'retro',
       'chalkboard',
+      'christmas',
       'risograph',
     ]);
     expect(VISUAL_THEMES.some((t) => (t.id as string) === 'frosted-glass')).toBe(false);
@@ -361,6 +362,7 @@ describe('Zekimo Customization System (7 Themes, Font Pairings, Validation & Per
     expect(getThemeDefaultFont('neon')).toBe('space-grotesk');
     expect(getThemeDefaultFont('retro')).toBe('space-mono');
     expect(getThemeDefaultFont('chalkboard')).toBe('patrick-hand');
+    expect(getThemeDefaultFont('christmas')).toBe('nunito-sans');
     expect(getThemeDefaultFont('risograph')).toBe('space-grotesk');
 
     expect(FONT_OPTIONS.map((f) => f.id)).toEqual([

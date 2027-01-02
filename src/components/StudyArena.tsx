@@ -6,6 +6,8 @@ import { useImage } from '../lib/imageStore';
 import { StrokeOrder } from './StrokeOrder';
 import {
   ArrowRight,
+  Bell,
+  BellOff,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -43,6 +45,7 @@ import { buildMultipleChoiceOptions, requeueMissedCard } from '../lib/distractor
 import { formatIntervalLabel } from '../lib/fsrs';
 import { gradeReadingAnswer, gradeTypedAnswer, type TypedGrade } from '../lib/answerCheck';
 import { isReadingKind, isScriptLanguage } from '../lib/scriptCourses';
+import { setPref, usePrefs } from '../lib/prefs';
 import {
   buildCurriculum,
   cardTypable,
@@ -225,6 +228,7 @@ export function StudyArena({
   const [infoToggled, setInfoToggled] = useState(false);
   // Phone: lesson settings (direction, audio, level) stay tucked away until asked for
   const [showSettings, setShowSettings] = useState(false);
+  const { dndMode } = usePrefs();
   const [sessionXp, setSessionXp] = useState(0);
   const [firstAttemptCorrect, setFirstAttemptCorrect] = useState(0);
   const [uniqueAttempted, setUniqueAttempted] = useState<Set<string>>(new Set());
@@ -823,6 +827,37 @@ export function StudyArena({
         <span className="shrink-0 text-sm font-extrabold text-slate-500 tabular-nums">
           {Math.min(completedCount + 1, Math.max(1, totalUniqueSession))}/{totalUniqueSession}
         </span>
+        <button
+          type="button"
+          onClick={() => setPref('dndMode', !dndMode)}
+          aria-pressed={dndMode}
+          aria-label={t(
+            uiLang,
+            dndMode
+              ? 'Do Not Disturb is on — reward popups suppressed (click to turn off)'
+              : 'Do Not Disturb is off — click to suppress reward popups while studying',
+            dndMode
+              ? 'Rahatsız Etme açık — ödül bildirimleri sessizde (kapatmak için dokun)'
+              : 'Rahatsız Etme kapalı — çalışırken ödül pencerelerini gizlemek için dokun',
+          )}
+          title={t(
+            uiLang,
+            dndMode ? 'DND On: reward popups queued in badge' : 'Do Not Disturb: hide reward popups while studying',
+            dndMode ? 'Rahatsız Etme Açık: ödüller bildirim rozetinde birikir' : 'Rahatsız Etme: çalışırken ödül pencerelerini gizle',
+          )}
+          className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-extrabold transition-all cursor-pointer ${
+            dndMode
+              ? 'va-accent-bg shadow-sm'
+              : 'text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800'
+          }`}
+        >
+          {dndMode ? (
+            <BellOff className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
+          ) : (
+            <Bell className="h-4 w-4" strokeWidth={2.4} aria-hidden="true" />
+          )}
+          <span className="hidden sm:inline">{t(uiLang, 'DND', 'Sessiz')}</span>
+        </button>
         <button
           type="button"
           onClick={() => setShowSettings((v) => !v)}

@@ -11,6 +11,7 @@ import type {
 import { t } from '../lib/i18n';
 import { appleSignInAvailable, cloudEnabled, deleteMyAccount, formatAuthError, signInWithApple, signInWithEmail, signInWithGoogle, signOut } from '../lib/cloud';
 import { GoogleIcon } from './GoogleSignInEntry';
+import { AvatarImage } from './AvatarImage';
 
 interface AuthProfileModalProps {
   isOpen: boolean;
@@ -30,6 +31,7 @@ interface AuthProfileModalProps {
   onOpenAdmin?: () => void;
   onOpenSettings?: () => void;
   session?: Session | null;
+  selectedAvatarId?: string | null;
 }
 
 export function AuthProfileModal({
@@ -45,6 +47,7 @@ export function AuthProfileModal({
   onOpenAdmin,
   onOpenSettings,
   session = null,
+  selectedAvatarId = null,
 }: AuthProfileModalProps) {
   const [email, setEmail] = useState('');
   const [authMsg, setAuthMsg] = useState<string | null>(null);
@@ -85,15 +88,22 @@ export function AuthProfileModal({
     >
       <div className="va-modal max-h-[90vh] w-full max-w-xl overflow-y-auto p-6 shadow-xl">
         <div className="flex items-center justify-between border-b border-slate-100 pb-4 dark:border-slate-800">
-          <div>
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-              {t(uiLang, 'Your account', 'Hesabın')}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {session
-                ? t(uiLang, 'Progress syncs to your account', 'İlerlemen hesabına eşitlenir')
-                : t(uiLang, 'Saved on this device', 'Bu cihazda kayıtlı')}
-            </p>
+          <div className="flex items-center gap-3">
+            <AvatarImage
+              avatarId={selectedAvatarId}
+              fallbackInitial={(profile.display_name.trim()[0] ?? 'Z').toUpperCase()}
+              sizeClass="h-11 w-11"
+            />
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+                {t(uiLang, 'Your account', 'Hesabın')}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {session
+                  ? t(uiLang, 'Progress syncs to your account', 'İlerlemen hesabına eşitlenir')
+                  : t(uiLang, 'Saved on this device', 'Bu cihazda kayıtlı')}
+              </p>
+            </div>
           </div>
           <button
             type="button"

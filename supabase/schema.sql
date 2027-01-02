@@ -446,6 +446,455 @@ $$;
 grant execute on function public.delete_my_account() to authenticated;
 
 -- ---------------------------------------------------------------------------
+-- Reward Road Progression, Redeem Codes & Server-Authorized Developer Mode
+-- All sensitive validation, XP grants, and developer checks happen server-side.
+-- Ordinary users can NEVER directly mutate XP or redeem codes via client APIs.
+-- ---------------------------------------------------------------------------
+create extension if not exists pgcrypto;
+
+create table if not exists public.user_progression (
+  user_id uuid primary key references auth.users on delete cascade,
+  lifetime_xp bigint not null default 0 check (lifetime_xp >= 0),
+  manual_reward_unlocks text[] not null default '{}',
+  selected_avatar text,
+  selected_wallpaper text,
+  dnd_enabled boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+alter table public.user_progression enable row level security;
+
+drop policy if exists "read own progression or developer" on public.user_progression;
+create policy "read own progression or developer" on public.user_progression
+  for select using (user_id = auth.uid() or public.is_moderator());
+-- Intentionally NO client insert/update/delete policies: all XP/reward changes go through SECURITY DEFINER RPCs.
+
+-- Hashed secrets table (completely unreadable by anon/authenticated; only SECURITY DEFINER / service_role)
+create table if not exists public.developer_secrets (
+  key text primary key,
+  value_hash text not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.developer_secrets enable row level security;
+-- To set or rotate the hidden Developer Activation Code from Supabase SQL Editor:
+--   insert into public.developer_secrets (key, value_hash)
+--   values ('developer_activation_code', encode(digest(upper('YOUR-PRIVATE-DEV-CODE'), 'sha256'), 'hex'))
+--   on conflict (key) do update set value_hash = excluded.value_hash, updated_at = now();
+
+create table if not exists public.developer_activations (
+  user_id uuid primary key references auth.users on delete cascade,
+  granted_at timestamptz not null default now(),
+  expires_at timestamptz,
+  revoked boolean not null default false
+);
+alter table public.developer_activations enable row level security;
+
+drop policy if exists "read own developer status" on public.developer_activations;
+create policy "read own developer status" on public.developer_activations
+  for select using (user_id = auth.uid());
+
+create or replace function public.is_developer()
+returns boolean language sql stable security definer set search_path = public as $$
+  select
+    exists (
+      select 1 from public.profiles where id = auth.uid() and role = 'admin'
+    )
+    or exists (
+      select 1 from public.developer_activations
+      where user_id = auth.uid()
+        and revoked = false
+        and (expires_at is null or expires_at > now())
+    );
+$$;
+
+create table if not exists public.redeem_codes (
+  id uuid primary key default gen_random_uuid(),
+  code_hash text unique not null,
+  code_preview text not null,
+  xp_reward int not null check (xp_reward > 0 and xp_reward <= 500000),
+  max_uses int check (max_uses is null or max_uses > 0),
+  uses_count int not null default 0 check (uses_count >= 0),
+  single_use_per_user boolean not null default true,
+  expires_at timestamptz,
+  active boolean not null default true,
+  created_by uuid references auth.users on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists redeem_codes_active_idx on public.redeem_codes (active, created_at desc);
+alter table public.redeem_codes enable row level security;
+
+drop policy if exists "developers read redeem codes" on public.redeem_codes;
+create policy "developers read redeem codes" on public.redeem_codes
+  for select using (public.is_developer());
+
+create table if not exists public.code_redemptions (
+  id bigint generated always as identity primary key,
+  code_id uuid not null references public.redeem_codes on delete cascade,
+  user_id uuid not null references auth.users on delete cascade,
+  code_preview text not null default '',
+  xp_awarded int not null check (xp_awarded > 0),
+  redeemed_at timestamptz not null default now()
+);
+create unique index if not exists code_redemptions_user_unique_idx on public.code_redemptions (code_id, user_id);
+create index if not exists code_redemptions_user_idx on public.code_redemptions (user_id, redeemed_at desc);
+alter table public.code_redemptions enable row level security;
+
+drop policy if exists "read own redemptions or developer" on public.code_redemptions;
+create policy "read own redemptions or developer" on public.code_redemptions
+  for select using (user_id = auth.uid() or public.is_developer());
+
+create table if not exists public.developer_audit_logs (
+  id bigint generated always as identity primary key,
+  actor_id uuid not null references auth.users on delete cascade,
+  action text not null,
+  target_user_id uuid references auth.users on delete set null,
+  payload jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists developer_audit_logs_created_idx on public.developer_audit_logs (created_at desc);
+alter table public.developer_audit_logs enable row level security;
+
+drop policy if exists "developers read audit logs" on public.developer_audit_logs;
+create policy "developers read audit logs" on public.developer_audit_logs
+  for select using (public.is_developer());
+
+-- Server-verified progression state & own redemption history
+create or replace function public.get_my_progression_state()
+returns json language plpgsql security definer set search_path = public as $$
+declare
+  v_uid uuid := auth.uid();
+  v_prog public.user_progression%rowtype;
+  v_history json;
+begin
+  if v_uid is null then
+    return json_build_object(
+      'authenticated', false,
+      'is_developer', false,
+      'lifetime_xp', 0,
+      'manual_reward_unlocks', '[]'::json,
+      'redemptions', '[]'::json
+    );
+  end if;
+
+  insert into public.user_progression (user_id) values (v_uid) on conflict do nothing;
+  select * into v_prog from public.user_progression where user_id = v_uid;
+
+  select coalesce(
+    json_agg(
+      json_build_object(
+        'id', r.id,
+        'code_preview', r.code_preview,
+        'xp_awarded', r.xp_awarded,
+        'redeemed_at', r.redeemed_at
+      ) order by r.redeemed_at desc
+    ),
+    '[]'::json
+  )
+  into v_history
+  from (
+    select id, code_preview, xp_awarded, redeemed_at
+    from public.code_redemptions
+    where user_id = v_uid
+    order by redeemed_at desc
+    limit 30
+  ) r;
+
+  return json_build_object(
+    'authenticated', true,
+    'is_developer', public.is_developer(),
+    'lifetime_xp', v_prog.lifetime_xp,
+    'manual_reward_unlocks', coalesce(to_json(v_prog.manual_reward_unlocks), '[]'::json),
+    'redemptions', v_history
+  );
+end;
+$$;
+grant execute on function public.get_my_progression_state() to authenticated;
+
+-- Unified secure entry point: validates either the hidden developer activation code OR an XP redeem code
+create or replace function public.redeem_code_or_activate_dev(p_code text)
+returns json language plpgsql security definer set search_path = public as $$
+declare
+  v_uid uuid := auth.uid();
+  v_normalized text;
+  v_hash text;
+  v_dev_hash text;
+  v_code public.redeem_codes%rowtype;
+  v_new_xp bigint;
+begin
+  if v_uid is null then
+    raise exception 'AUTH_REQUIRED';
+  end if;
+
+  v_normalized := upper(regexp_replace(coalesce(p_code, ''), '\s+', '', 'g'));
+  if char_length(v_normalized) < 4 then
+    raise exception 'INVALID_CODE';
+  end if;
+
+  v_hash := encode(digest(v_normalized, 'sha256'), 'hex');
+
+  -- 1. Check hidden developer activation secret first
+  select value_hash into v_dev_hash
+  from public.developer_secrets
+  where key = 'developer_activation_code';
+
+  if v_dev_hash is not null and v_dev_hash = v_hash then
+    insert into public.developer_activations (user_id, granted_at, revoked)
+    values (v_uid, now(), false)
+    on conflict (user_id) do update set granted_at = now(), revoked = false;
+
+    insert into public.developer_audit_logs (actor_id, action, target_user_id, payload)
+    values (v_uid, 'developer_activated', v_uid, jsonb_build_object('method', 'activation_code'));
+
+    return json_build_object('kind', 'developer_activated', 'is_developer', true);
+  end if;
+
+  -- 2. Validate XP redeem code atomically with row lock
+  select * into v_code
+  from public.redeem_codes
+  where code_hash = v_hash
+  for update;
+
+  if not found or not v_code.active then
+    raise exception 'INVALID_CODE';
+  end if;
+
+  if v_code.expires_at is not null and v_code.expires_at <= now() then
+    raise exception 'CODE_EXPIRED';
+  end if;
+
+  if v_code.max_uses is not null and v_code.uses_count >= v_code.max_uses then
+    raise exception 'CODE_LIMIT_REACHED';
+  end if;
+
+  if exists (
+    select 1 from public.code_redemptions
+    where code_id = v_code.id and user_id = v_uid
+  ) then
+    raise exception 'ALREADY_REDEEMED';
+  end if;
+
+  insert into public.code_redemptions (code_id, user_id, code_preview, xp_awarded)
+  values (v_code.id, v_uid, v_code.code_preview, v_code.xp_reward);
+
+  update public.redeem_codes
+  set uses_count = uses_count + 1
+  where id = v_code.id;
+
+  insert into public.user_progression (user_id, lifetime_xp, updated_at)
+  values (v_uid, v_code.xp_reward, now())
+  on conflict (user_id) do update
+    set lifetime_xp = public.user_progression.lifetime_xp + v_code.xp_reward,
+        updated_at = now()
+  returning lifetime_xp into v_new_xp;
+
+  return json_build_object(
+    'kind', 'xp_awarded',
+    'xp_awarded', v_code.xp_reward,
+    'new_lifetime_xp', v_new_xp,
+    'code_preview', v_code.code_preview
+  );
+end;
+$$;
+grant execute on function public.redeem_code_or_activate_dev(text) to authenticated;
+
+-- Developer-only RPC: grant XP
+create or replace function public.dev_grant_xp(p_target_user uuid, p_amount int, p_reason text default '')
+returns json language plpgsql security definer set search_path = public as $$
+declare
+  v_new_xp bigint;
+begin
+  if not public.is_developer() then raise exception 'FORBIDDEN'; end if;
+  if p_target_user is null or p_amount is null or p_amount <= 0 or p_amount > 500000 then
+    raise exception 'INVALID_AMOUNT';
+  end if;
+
+  insert into public.user_progression (user_id, lifetime_xp, updated_at)
+  values (p_target_user, p_amount, now())
+  on conflict (user_id) do update
+    set lifetime_xp = public.user_progression.lifetime_xp + p_amount,
+        updated_at = now()
+  returning lifetime_xp into v_new_xp;
+
+  insert into public.developer_audit_logs (actor_id, action, target_user_id, payload)
+  values (auth.uid(), 'grant_xp', p_target_user, jsonb_build_object('amount', p_amount, 'new_xp', v_new_xp, 'reason', left(coalesce(p_reason, ''), 200)));
+
+  return json_build_object('user_id', p_target_user, 'lifetime_xp', v_new_xp);
+end;
+$$;
+grant execute on function public.dev_grant_xp(uuid, int, text) to authenticated;
+
+-- Developer-only RPC: remove XP (requires explicit p_confirmed = true)
+create or replace function public.dev_remove_xp(p_target_user uuid, p_amount int, p_reason text default '', p_confirmed boolean default false)
+returns json language plpgsql security definer set search_path = public as $$
+declare
+  v_new_xp bigint;
+begin
+  if not public.is_developer() then raise exception 'FORBIDDEN'; end if;
+  if not coalesce(p_confirmed, false) then raise exception 'CONFIRMATION_REQUIRED'; end if;
+  if p_target_user is null or p_amount is null or p_amount <= 0 then raise exception 'INVALID_AMOUNT'; end if;
+
+  insert into public.user_progression (user_id, lifetime_xp, updated_at)
+  values (p_target_user, 0, now())
+  on conflict (user_id) do update
+    set lifetime_xp = greatest(0, public.user_progression.lifetime_xp - p_amount),
+        updated_at = now()
+  returning lifetime_xp into v_new_xp;
+
+  insert into public.developer_audit_logs (actor_id, action, target_user_id, payload)
+  values (auth.uid(), 'remove_xp', p_target_user, jsonb_build_object('amount', p_amount, 'new_xp', v_new_xp, 'reason', left(coalesce(p_reason, ''), 200)));
+
+  return json_build_object('user_id', p_target_user, 'lifetime_xp', v_new_xp);
+end;
+$$;
+grant execute on function public.dev_remove_xp(uuid, int, text, boolean) to authenticated;
+
+-- Developer-only RPC: unlock a specific Reward Road milestone for an account
+create or replace function public.dev_unlock_reward(p_target_user uuid, p_reward_id text, p_reason text default '')
+returns json language plpgsql security definer set search_path = public as $$
+declare
+  v_unlocks text[];
+begin
+  if not public.is_developer() then raise exception 'FORBIDDEN'; end if;
+  if p_target_user is null or char_length(trim(coalesce(p_reward_id, ''))) = 0 then
+    raise exception 'INVALID_REWARD_ID';
+  end if;
+
+  insert into public.user_progression (user_id, manual_reward_unlocks, updated_at)
+  values (p_target_user, array[trim(p_reward_id)], now())
+  on conflict (user_id) do update
+    set manual_reward_unlocks = case
+          when trim(p_reward_id) = any(public.user_progression.manual_reward_unlocks) then public.user_progression.manual_reward_unlocks
+          else array_append(public.user_progression.manual_reward_unlocks, trim(p_reward_id))
+        end,
+        updated_at = now()
+  returning manual_reward_unlocks into v_unlocks;
+
+  insert into public.developer_audit_logs (actor_id, action, target_user_id, payload)
+  values (auth.uid(), 'unlock_reward', p_target_user, jsonb_build_object('reward_id', trim(p_reward_id), 'reason', left(coalesce(p_reason, ''), 200)));
+
+  return json_build_object('user_id', p_target_user, 'manual_reward_unlocks', coalesce(to_json(v_unlocks), '[]'::json));
+end;
+$$;
+grant execute on function public.dev_unlock_reward(uuid, text, text) to authenticated;
+
+-- Developer-only RPC: generate / create a new XP redeem code (unguessable random default if blank)
+create or replace function public.dev_create_redeem_code(
+  p_code text default null,
+  p_xp_reward int default 250,
+  p_max_uses int default 1,
+  p_expires_at timestamptz default null
+)
+returns json language plpgsql security definer set search_path = public as $$
+declare
+  v_raw text;
+  v_normalized text;
+  v_hash text;
+  v_preview text;
+  v_id uuid;
+  v_hex text;
+begin
+  if not public.is_developer() then raise exception 'FORBIDDEN'; end if;
+  if p_xp_reward is null or p_xp_reward <= 0 or p_xp_reward > 500000 then
+    raise exception 'INVALID_XP_REWARD';
+  end if;
+
+  if p_code is null or char_length(trim(p_code)) = 0 then
+    v_hex := upper(encode(gen_random_bytes(6), 'hex'));
+    v_raw := 'ZKM-' || substr(v_hex, 1, 4) || '-' || substr(v_hex, 5, 4) || '-' || substr(v_hex, 9, 4);
+  else
+    v_raw := upper(trim(p_code));
+  end if;
+
+  v_normalized := upper(regexp_replace(v_raw, '\s+', '', 'g'));
+  v_hash := encode(digest(v_normalized, 'sha256'), 'hex');
+  v_preview := left(v_raw, 4) || '••••' || right(v_raw, 4);
+
+  insert into public.redeem_codes (code_hash, code_preview, xp_reward, max_uses, expires_at, created_by)
+  values (v_hash, v_preview, p_xp_reward, p_max_uses, p_expires_at, auth.uid())
+  returning id into v_id;
+
+  insert into public.developer_audit_logs (actor_id, action, target_user_id, payload)
+  values (
+    auth.uid(),
+    'create_redeem_code',
+    null,
+    jsonb_build_object('code_id', v_id, 'code_preview', v_preview, 'xp_reward', p_xp_reward, 'max_uses', p_max_uses, 'expires_at', p_expires_at)
+  );
+
+  return json_build_object(
+    'id', v_id,
+    'code', v_raw,
+    'code_preview', v_preview,
+    'xp_reward', p_xp_reward,
+    'max_uses', p_max_uses,
+    'expires_at', p_expires_at
+  );
+end;
+$$;
+grant execute on function public.dev_create_redeem_code(text, int, int, timestamptz) to authenticated;
+
+create or replace function public.dev_deactivate_redeem_code(p_code_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_developer() then raise exception 'FORBIDDEN'; end if;
+  update public.redeem_codes set active = false where id = p_code_id;
+  insert into public.developer_audit_logs (actor_id, action, payload)
+  values (auth.uid(), 'deactivate_redeem_code', jsonb_build_object('code_id', p_code_id));
+end;
+$$;
+grant execute on function public.dev_deactivate_redeem_code(uuid) to authenticated;
+
+-- Developer-only RPC: inspect an account + list redeem codes, redemption history, and audit log
+create or replace function public.dev_dashboard_data(p_target_user uuid default null)
+returns json language plpgsql security definer set search_path = public as $$
+declare
+  v_target uuid := coalesce(p_target_user, auth.uid());
+  v_prog public.user_progression%rowtype;
+begin
+  if not public.is_developer() then raise exception 'FORBIDDEN'; end if;
+
+  insert into public.user_progression (user_id) values (v_target) on conflict do nothing;
+  select * into v_prog from public.user_progression where user_id = v_target;
+
+  return json_build_object(
+    'inspected', json_build_object(
+      'user_id', v_target,
+      'lifetime_xp', v_prog.lifetime_xp,
+      'manual_reward_unlocks', coalesce(to_json(v_prog.manual_reward_unlocks), '[]'::json),
+      'updated_at', v_prog.updated_at
+    ),
+    'codes', (
+      select coalesce(json_agg(c order by c.created_at desc), '[]'::json)
+      from (
+        select id, code_preview, xp_reward, max_uses, uses_count, expires_at, active, created_at
+        from public.redeem_codes
+        order by created_at desc
+        limit 50
+      ) c
+    ),
+    'redemptions', (
+      select coalesce(json_agg(r order by r.redeemed_at desc), '[]'::json)
+      from (
+        select id, user_id, code_preview, xp_awarded, redeemed_at
+        from public.code_redemptions
+        order by redeemed_at desc
+        limit 50
+      ) r
+    ),
+    'audit_logs', (
+      select coalesce(json_agg(a order by a.created_at desc), '[]'::json)
+      from (
+        select id, actor_id, action, target_user_id, payload, created_at
+        from public.developer_audit_logs
+        order by created_at desc
+        limit 50
+      ) a
+    )
+  );
+end;
+$$;
+grant execute on function public.dev_dashboard_data(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
 -- Data API access. New Supabase projects can start with no table access for
 -- the API. Row Level Security (above, on every table) still decides which rows
 -- each person can see or change; these lines only let the API reach the tables.

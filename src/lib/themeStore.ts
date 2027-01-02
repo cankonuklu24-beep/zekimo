@@ -15,6 +15,7 @@ export const THEME_UNLOCK_REQUIREMENTS: Record<VisualThemeId, number> = {
   'frutiger-aero': 150,
   retro: 500,
   chalkboard: 1200,
+  christmas: 1800,
   risograph: 2500,
   neon: 5000,
 };

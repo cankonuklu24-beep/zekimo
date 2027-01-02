@@ -13,6 +13,10 @@ export interface Prefs {
   sounds: boolean;
   /** Hide headings and editing/library controls on the dashboard for a distraction-free workspace. */
   immersiveMode: boolean;
+  /** Suppress full-screen reward popups while studying; rewards still unlock and queue in the badge. */
+  dndMode: boolean;
+  /** Gentle falling snow when the Christmas theme is active (respects reduced motion). */
+  snowfallEnabled: boolean;
 }
 
 const KEY = 'osmo_prefs_v1';
@@ -21,6 +25,8 @@ const DEFAULTS: Prefs = {
   navIcons: 'theme',
   sounds: true,
   immersiveMode: false,
+  dndMode: false,
+  snowfallEnabled: true,
 };
 
 function read(): Prefs {
@@ -35,6 +41,8 @@ function read(): Prefs {
       navIcons: parsed.navIcons === 'colour' ? 'colour' : 'theme',
       sounds: parsed.sounds !== false,
       immersiveMode: parsed.immersiveMode === true,
+      dndMode: parsed.dndMode === true,
+      snowfallEnabled: parsed.snowfallEnabled !== false,
     };
   } catch {
     return DEFAULTS;

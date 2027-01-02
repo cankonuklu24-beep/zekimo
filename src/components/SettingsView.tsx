@@ -1,15 +1,17 @@
 import { playSfx } from '../lib/sfx';
 import { isNativeApp } from '../lib/native';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
   Image as ImageIcon,
   ImagePlus,
   Languages,
+  Lock,
   Moon,
   Palette,
   RotateCcw,
+  Snowflake,
   Sparkles,
   Sun,
   Target,
@@ -30,12 +32,15 @@ import {
   FONT_OPTIONS,
   FONT_SAMPLE_SENTENCE,
   getThemeMeta,
+  validateBackgroundImageFile,
   VISUAL_THEMES,
   type VisualThemeId,
 } from '../lib/customization';
 import { useThemeCustomization } from '../context/ThemeContext';
 import { setPref, usePrefs } from '../lib/prefs';
 import { isThemeUnlocked } from '../lib/themeStore';
+import { AVATAR_CATALOG, getWallpapersForTheme } from '../lib/cosmetics';
+import { getXpRequirementForAvatar, getXpRequirementForWallpaper } from '../lib/rewardRoad';
 import { ThemeMiniPreview } from './ThemePreview';
 
 interface SettingsViewProps {
@@ -52,6 +57,10 @@ interface SettingsViewProps {
   onOpenModeration?: () => void;
   /** Unlocked theme IDs from XP progression */
   unlockedThemeIds?: VisualThemeId[];
+  unlockedAvatarIds?: string[];
+  unlockedWallpaperIds?: string[];
+  selectedAvatarId?: string | null;
+  onSelectAvatar?: (avatarId: string | null) => void;
   xpTotal?: number;
   onOpenThemeStore?: () => void;
   /** Free or Premium, and AI decks left (signed-in users) */
@@ -70,6 +79,10 @@ export function SettingsView({
   onOpenFeedback,
   onOpenModeration,
   unlockedThemeIds,
+  unlockedAvatarIds = [],
+  unlockedWallpaperIds = [],
+  selectedAvatarId = null,
+  onSelectAvatar,
   xpTotal = 0,
   onOpenThemeStore,
   planLabel,
@@ -96,6 +109,8 @@ export function SettingsView({
     setBorderRadius,
     setAnimationsEnabled,
     setBackgroundPreset,
+    setThemeWallpaper,
+    setCustomBackgroundFraming,
     uploadCustomBackground,
     removeCustomBackground,
     resetToDefaults,
@@ -103,8 +118,22 @@ export function SettingsView({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadStatus, setUploadStatus] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+  const [stagedUpload, setStagedUpload] = useState<{
+    file: File;
+    previewUrl: string;
+    posX: number;
+    posY: number;
+    zoom: number;
+    dim: number;
+  } | null>(null);
   const [previewInputValue, setPreviewInputValue] = useState('el corazón');
   const [resetFeedback, setResetFeedback] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (stagedUpload?.previewUrl) URL.revokeObjectURL(stagedUpload.previewUrl);
+    };
+  }, [stagedUpload]);
 
   const activeMode = colorMode ?? darkMode;
   const activeThemeMeta = getThemeMeta(settings.visualTheme);
@@ -123,32 +152,56 @@ export function SettingsView({
     e.target.value = '';
     if (!file) return;
     setUploadStatus(null);
-    const res = await uploadCustomBackground(file);
+    const check = validateBackgroundImageFile(file);
+    if (check.ok === false) {
+      setUploadStatus({
+        type: 'err',
+        msg:
+          check.reason === 'type'
+            ? t(
+                uiLang,
+                'Unsupported image format. Please choose JPG, PNG, WebP, GIF, or AVIF.',
+                'Desteklenmeyen resim biçimi. Lütfen JPG, PNG, WebP, GIF veya AVIF seçin.',
+              )
+            : t(
+                uiLang,
+                'Image is too large. Maximum supported file size is 8 MB.',
+                'Resim dosyası çok büyük. En fazla 8 MB yüklenebilir.',
+              ),
+      });
+      return;
+    }
+    if (stagedUpload?.previewUrl) URL.revokeObjectURL(stagedUpload.previewUrl);
+    const previewUrl = URL.createObjectURL(file);
+    setStagedUpload({
+      file,
+      previewUrl,
+      posX: settings.customBgPosX ?? 50,
+      posY: settings.customBgPosY ?? 50,
+      zoom: settings.customBgZoom ?? 100,
+      dim: settings.customBgDim ?? 28,
+    });
+  };
+
+  const handleApplyStagedUpload = async () => {
+    if (!stagedUpload) return;
+    setCustomBackgroundFraming({
+      posX: stagedUpload.posX,
+      posY: stagedUpload.posY,
+      zoom: stagedUpload.zoom,
+      dim: stagedUpload.dim,
+    });
+    const res = await uploadCustomBackground(stagedUpload.file);
     if (res.ok) {
+      const name = stagedUpload.file.name;
+      URL.revokeObjectURL(stagedUpload.previewUrl);
+      setStagedUpload(null);
       setUploadStatus({
         type: 'ok',
         msg: t(
           uiLang,
-          `"${file.name}" is now your wallpaper.`,
-          `"${file.name}" artık duvar kağıdın.`,
-        ),
-      });
-    } else if ('error' in res && res.error === 'type') {
-      setUploadStatus({
-        type: 'err',
-        msg: t(
-          uiLang,
-          'Unsupported image format. Please choose JPG, PNG, WebP, GIF, or AVIF.',
-          'Desteklenmeyen resim biçimi. Lütfen JPG, PNG, WebP, GIF veya AVIF seçin.',
-        ),
-      });
-    } else if ('error' in res && res.error === 'size') {
-      setUploadStatus({
-        type: 'err',
-        msg: t(
-          uiLang,
-          'Image is too large. Maximum supported file size is 8 MB.',
-          'Resim dosyası çok büyük. En fazla 8 MB yüklenebilir.',
+          `"${name}" is now your wallpaper.`,
+          `"${name}" artık duvar kağıdın.`,
         ),
       });
     } else {
@@ -464,6 +517,95 @@ export function SettingsView({
         </div>
       </section>
 
+      {/* Profile Static Avatar Selector */}
+      {onSelectAvatar && (
+        <section aria-labelledby="settings-avatar-heading" className="va-card p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 id="settings-avatar-heading" className="font-display text-xl font-bold">
+                {t(uiLang, 'Profile Avatar', 'Profil Avatarı')}
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                {t(
+                  uiLang,
+                  'Static theme-matched avatar portraits unlocked along the Reward Road.',
+                  'Ödül Yolu boyunca açılan tema uyumlu sabit profil avatarları.',
+                )}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {selectedAvatarId && (
+                <button
+                  type="button"
+                  onClick={() => onSelectAvatar(null)}
+                  className="va-btn-secondary px-3 py-1.5 text-xs font-bold cursor-pointer"
+                >
+                  {t(uiLang, 'Reset to initial', 'Baş harfe dön')}
+                </button>
+              )}
+              {onOpenThemeStore && (
+                <button
+                  type="button"
+                  onClick={onOpenThemeStore}
+                  className="va-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer"
+                >
+                  <Sparkles className="h-3.5 w-3.5 va-accent-text" aria-hidden="true" />
+                  {t(uiLang, 'Reward Road', 'Ödül Yolu')}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5 md:grid-cols-6">
+            {AVATAR_CATALOG.map((av) => {
+              const unlocked = unlockedAvatarIds.includes(av.id);
+              const active = selectedAvatarId === av.id;
+              const req = getXpRequirementForAvatar(av.id);
+              return (
+                <button
+                  key={av.id}
+                  type="button"
+                  disabled={!unlocked}
+                  onClick={() => {
+                    onSelectAvatar(av.id);
+                    playSfx('good');
+                  }}
+                  title={
+                    unlocked
+                      ? (uiLang === 'tr' ? av.nameTr : av.nameEn)
+                      : t(uiLang, `Unlock at ${req} XP`, `${req} XP’de açılır`)
+                  }
+                  className={`va-subcard relative flex flex-col items-center gap-1.5 p-2 text-center transition-all ${
+                    active ? 'va-selected-ring' : ''
+                  } ${unlocked ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}
+                >
+                  <div className="relative">
+                    <img
+                      src={av.imageUrl}
+                      alt={uiLang === 'tr' ? av.nameTr : av.nameEn}
+                      className={`h-12 w-12 rounded-full object-cover ${!unlocked ? 'grayscale' : ''}`}
+                    />
+                    {active && (
+                      <span className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white">
+                        <Check className="h-2.5 w-2.5" strokeWidth={3.5} aria-hidden="true" />
+                      </span>
+                    )}
+                    {!unlocked && (
+                      <span className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-slate-900 text-white">
+                        <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                      </span>
+                    )}
+                  </div>
+                  <span className="line-clamp-1 text-[10px] font-bold">
+                    {unlocked ? (uiLang === 'tr' ? av.nameTr : av.nameEn) : `${req} XP`}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Course pictures + menu icons */}
       {/* Everything beyond the theme is folded away so the page stays calm */}
       <details className="group space-y-8">
@@ -567,6 +709,51 @@ export function SettingsView({
                   role="radio"
                   aria-checked={active}
                   onClick={() => setPref('immersiveMode', opt.value)}
+                  className={`px-3 py-1.5 text-xs font-bold va-radius-xs cursor-pointer ${
+                    active ? 'va-accent-bg' : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Christmas Snowfall Effect */}
+        <div className="flex flex-col gap-2 border-t border-slate-200/60 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-700/60">
+          <div>
+            <div className="flex items-center gap-1.5 text-sm font-bold">
+              <Snowflake className="h-4 w-4 va-accent-text" aria-hidden="true" />
+              {t(uiLang, 'Christmas Snowfall', 'Yılbaşı Kar Yağışı')}
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              {t(
+                uiLang,
+                'Gentle falling snow when the Christmas theme is active (automatically pauses with reduced motion).',
+                'Yılbaşı teması aktifken nazik kar yağışı efekti (azaltılmış harekette otomatik durur).',
+              )}
+            </div>
+          </div>
+          <div
+            className="va-inset inline-flex w-fit p-1"
+            role="radiogroup"
+            aria-label={t(uiLang, 'Christmas Snowfall', 'Yılbaşı Kar Yağışı')}
+          >
+            {(
+              [
+                { value: true, label: t(uiLang, 'On', 'Açık') },
+                { value: false, label: t(uiLang, 'Off', 'Kapalı') },
+              ] as const
+            ).map((opt) => {
+              const active = prefs.snowfallEnabled === opt.value;
+              return (
+                <button
+                  key={String(opt.value)}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setPref('snowfallEnabled', opt.value)}
                   className={`px-3 py-1.5 text-xs font-bold va-radius-xs cursor-pointer ${
                     active ? 'va-accent-bg' : 'text-slate-600 dark:text-slate-300'
                   }`}
@@ -1016,20 +1203,66 @@ export function SettingsView({
           <div className="space-y-4 border-t border-slate-200/60 pt-5 dark:border-slate-700/60">
             <div>
               <h3 className="text-sm font-bold">
-                {t(uiLang, 'Background Customization', 'Arka Plan Özelleştirme')}
+                {t(uiLang, 'Theme Wallpapers', 'Tema Duvar Kağıtları')} ·{' '}
+                {uiLang === 'tr' ? activeThemeMeta.nameTr : activeThemeMeta.nameEn}
               </h3>
               <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
                 {t(
                   uiLang,
-                  'Pick a background, or upload your own picture.',
-                  'Bir arka plan seç ya da kendi resmini yükle.',
+                  'Pick an unlocked wallpaper for this theme, or upload your own picture below.',
+                  'Bu tema için açık olan bir duvar kağıdı seç veya aşağıdan kendi görselini yükle.',
                 )}
               </p>
             </div>
 
+            <div className="grid gap-3 sm:grid-cols-3">
+              {getWallpapersForTheme(settings.visualTheme).map((wp) => {
+                const unlocked = Boolean(wp.isThemeBase || unlockedWallpaperIds.includes(wp.id));
+                const req = getXpRequirementForWallpaper(wp.id);
+                const active =
+                  settings.backgroundPreset === 'theme-default' &&
+                  (wp.isThemeBase ? !settings.themeWallpaperId : settings.themeWallpaperId === wp.id);
+                return (
+                  <button
+                    key={wp.id}
+                    type="button"
+                    disabled={!unlocked}
+                    aria-pressed={active}
+                    onClick={() => {
+                      setThemeWallpaper(wp.isThemeBase ? null : wp.id);
+                      playSfx('good');
+                    }}
+                    className={`flex flex-col overflow-hidden p-2.5 text-left transition-all va-subcard ${
+                      active ? 'va-selected-ring' : ''
+                    } ${unlocked ? 'cursor-pointer' : 'cursor-not-allowed opacity-65'}`}
+                  >
+                    <div
+                      className="relative h-16 w-full border border-white/50 va-radius-sm"
+                      style={{ background: activeMode === 'dark' ? wp.darkCss : wp.lightCss }}
+                    >
+                      {!unlocked && (
+                        <span className="absolute right-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-slate-950/75 px-2 py-0.5 text-[10px] font-bold text-white">
+                          <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                          {req} XP
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-2 flex items-center justify-between gap-1">
+                      <span className="truncate text-xs font-bold">
+                        {uiLang === 'tr' ? wp.nameTr : wp.nameEn}
+                      </span>
+                      {active && (
+                        <Check className="h-3.5 w-3.5 shrink-0 va-accent-text" aria-hidden="true" />
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
             <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
               {BACKGROUND_PRESETS.map((preset) => {
-                const active = settings.backgroundPreset === preset.id;
+                const active = settings.backgroundPreset === preset.id && !settings.themeWallpaperId;
                 return (
                   <button
                     key={preset.id}
@@ -1057,20 +1290,20 @@ export function SettingsView({
               })}
             </div>
 
-            {/* Local Image Upload (IndexedDB) */}
+            {/* Local Image Upload (IndexedDB) with Live Framing Preview */}
             <div className="va-inset p-4 space-y-3">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <div className="text-xs font-bold">
-                    {t(uiLang, 'Upload wallpaper', 'Duvar kağıdı yükle')}
+                    {t(uiLang, 'Upload Custom Wallpaper', 'Özel Duvar Kağıdı Yükle')}
                   </div>
                   <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                     {customBackgroundMeta
                       ? `${customBackgroundMeta.fileName} · ${(customBackgroundMeta.size / (1024 * 1024)).toFixed(2)} MB`
                       : t(
                           uiLang,
-                          'Supports JPG, PNG, WebP, GIF, AVIF up to 8 MB.',
-                          'En fazla 8 MB boyutunda JPG, PNG, WebP, GIF veya AVIF desteklenir.',
+                          'Supports PNG, JPG, WebP up to 8 MB · Available anytime independently of Reward Road.',
+                          'En fazla 8 MB PNG, JPG, WebP desteklenir · Ödül Yolundan bağımsız olarak her zaman kullanılabilir.',
                         )}
                   </div>
                 </div>
@@ -1090,7 +1323,7 @@ export function SettingsView({
                     className="va-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold cursor-pointer"
                   >
                     <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-                    {t(uiLang, 'Upload Image', 'Resim Yükle')}
+                    {t(uiLang, 'Upload Wallpaper', 'Duvar Kağıdı Yükle')}
                   </button>
 
                   {customBackgroundUrl && (
@@ -1116,6 +1349,154 @@ export function SettingsView({
                   )}
                 </div>
               </div>
+
+              {/* Staged Upload Preview & Crop/Position Controls Before Applying */}
+              {stagedUpload && (
+                <div className="va-card space-y-3 p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold">
+                      {t(uiLang, 'Preview & Frame Before Applying', 'Uygulamadan Önce Önizle ve Konumlandır')}
+                    </span>
+                    <span className="truncate font-mono text-[11px] opacity-65">{stagedUpload.file.name}</span>
+                  </div>
+                  <div className="relative h-36 w-full overflow-hidden rounded-xl border border-slate-300/60 dark:border-slate-700">
+                    <img
+                      src={stagedUpload.previewUrl}
+                      alt=""
+                      className="h-full w-full object-cover"
+                      style={{
+                        objectPosition: `${stagedUpload.posX}% ${stagedUpload.posY}%`,
+                        transform: `scale(${stagedUpload.zoom / 100})`,
+                      }}
+                    />
+                    <div
+                      className="pointer-events-none absolute inset-0"
+                      style={{
+                        backgroundColor:
+                          activeMode === 'dark'
+                            ? `rgba(2, 6, 23, ${(stagedUpload.dim + 18) / 100})`
+                            : `rgba(248, 250, 252, ${stagedUpload.dim / 100})`,
+                      }}
+                    />
+                  </div>
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <label className="text-[11px] font-bold">
+                      {t(uiLang, 'Horizontal Position', 'Yatay Konum')} ({stagedUpload.posX}%)
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={stagedUpload.posX}
+                        onChange={(e) => setStagedUpload((s) => (s ? { ...s, posX: Number(e.target.value) } : null))}
+                        className="va-range mt-1 w-full"
+                      />
+                    </label>
+                    <label className="text-[11px] font-bold">
+                      {t(uiLang, 'Vertical Position', 'Dikey Konum')} ({stagedUpload.posY}%)
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={stagedUpload.posY}
+                        onChange={(e) => setStagedUpload((s) => (s ? { ...s, posY: Number(e.target.value) } : null))}
+                        className="va-range mt-1 w-full"
+                      />
+                    </label>
+                    <label className="text-[11px] font-bold">
+                      {t(uiLang, 'Crop / Zoom', 'Yakınlaştır')} ({stagedUpload.zoom}%)
+                      <input
+                        type="range"
+                        min={100}
+                        max={180}
+                        value={stagedUpload.zoom}
+                        onChange={(e) => setStagedUpload((s) => (s ? { ...s, zoom: Number(e.target.value) } : null))}
+                        className="va-range mt-1 w-full"
+                      />
+                    </label>
+                    <label className="text-[11px] font-bold">
+                      {t(uiLang, 'Readability Tint', 'Okunabilirlik Perdesi')} ({stagedUpload.dim}%)
+                      <input
+                        type="range"
+                        min={0}
+                        max={65}
+                        value={stagedUpload.dim}
+                        onChange={(e) => setStagedUpload((s) => (s ? { ...s, dim: Number(e.target.value) } : null))}
+                        className="va-range mt-1 w-full"
+                      />
+                    </label>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        URL.revokeObjectURL(stagedUpload.previewUrl);
+                        setStagedUpload(null);
+                      }}
+                      className="va-btn-secondary px-3 py-1.5 text-xs font-bold cursor-pointer"
+                    >
+                      {t(uiLang, 'Cancel', 'İptal')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleApplyStagedUpload()}
+                      className="va-btn-primary inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-extrabold cursor-pointer"
+                    >
+                      <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />
+                      {t(uiLang, 'Apply Wallpaper', 'Duvar Kağıdını Uygula')}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Live Framing Adjustment for Already Active Custom Wallpaper */}
+              {!stagedUpload && customBackgroundUrl && settings.backgroundPreset === 'custom-upload' && (
+                <div className="grid gap-2.5 border-t border-slate-200/60 pt-3 sm:grid-cols-2 dark:border-slate-700/60">
+                  <label className="text-[11px] font-bold">
+                    {t(uiLang, 'Horizontal Position', 'Yatay Konum')} ({settings.customBgPosX ?? 50}%)
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={settings.customBgPosX ?? 50}
+                      onChange={(e) => setCustomBackgroundFraming({ posX: Number(e.target.value) })}
+                      className="va-range mt-1 w-full"
+                    />
+                  </label>
+                  <label className="text-[11px] font-bold">
+                    {t(uiLang, 'Vertical Position', 'Dikey Konum')} ({settings.customBgPosY ?? 50}%)
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={settings.customBgPosY ?? 50}
+                      onChange={(e) => setCustomBackgroundFraming({ posY: Number(e.target.value) })}
+                      className="va-range mt-1 w-full"
+                    />
+                  </label>
+                  <label className="text-[11px] font-bold">
+                    {t(uiLang, 'Crop / Zoom', 'Yakınlaştır')} ({settings.customBgZoom ?? 100}%)
+                    <input
+                      type="range"
+                      min={100}
+                      max={180}
+                      value={settings.customBgZoom ?? 100}
+                      onChange={(e) => setCustomBackgroundFraming({ zoom: Number(e.target.value) })}
+                      className="va-range mt-1 w-full"
+                    />
+                  </label>
+                  <label className="text-[11px] font-bold">
+                    {t(uiLang, 'Readability Tint', 'Okunabilirlik Perdesi')} ({settings.customBgDim ?? 28}%)
+                    <input
+                      type="range"
+                      min={0}
+                      max={65}
+                      value={settings.customBgDim ?? 28}
+                      onChange={(e) => setCustomBackgroundFraming({ dim: Number(e.target.value) })}
+                      className="va-range mt-1 w-full"
+                    />
+                  </label>
+                </div>
+              )}
 
               {uploadStatus && (
                 <p

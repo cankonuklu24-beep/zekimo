@@ -64,7 +64,6 @@ import type { VisualThemeId } from './lib/customization';
 import {
   getNextUnlockableTheme,
   syncThemeUnlocksForXp,
-  type ThemeStoreEntry,
 } from './lib/themeStore';
 import {
   DEFAULT_DASHBOARD_WIDGETS,
@@ -75,6 +74,25 @@ import {
   type DashboardWidgetId,
 } from './lib/widgetStore';
 import {
+  loadSelectedAvatarId,
+  saveSelectedAvatarId,
+} from './lib/cosmetics';
+import {
+  claimRewardMilestone,
+  clearPendingRewardNotifications,
+  getManualRewardUnlocks,
+  getMilestoneById,
+  getNextRewardMilestone,
+  saveManualRewardUnlocks,
+  syncRewardRoadForXp,
+  type RewardHistoryEntry,
+  type RewardMilestone,
+} from './lib/rewardRoad';
+import {
+  fetchServerProgressionState,
+  type CodeRedemptionRecord,
+} from './lib/progressionApi';
+import {
   classifyCardMaturity,
   loadUserActivityLog,
   loadUserDailyBreakdown,
@@ -83,13 +101,14 @@ import {
   type UserHourlyActivityMap,
 } from './lib/activityLog';
 import { XpCounter } from './components/XpCounter';
-import { ThemeUnlockModal } from './components/ThemeUnlockModal';
+import { RewardNotificationModal } from './components/RewardNotificationModal';
+import { AvatarImage } from './components/AvatarImage';
 import {
   GoogleSignInTopButton,
   isFirstVisitGoogleHighlight,
   markGoogleHighlightSeen,
 } from './components/GoogleSignInEntry';
-import type { StoreSection } from './components/ThemeStoreView';
+import type { RewardRoadTab } from './components/RewardRoadView';
 import {
   cloudEnabled,
   formatAuthError,
@@ -140,7 +159,7 @@ const ProgressView = lazy(() => import('./components/ProgressView').then((m) => 
 const AdminView = lazy(() => import('./components/AdminView').then((m) => ({ default: m.AdminView })));
 const ModerationView = lazy(() => import('./components/ModerationView').then((m) => ({ default: m.ModerationView })));
 const SettingsView = lazy(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView })));
-const ThemeStoreView = lazy(() => import('./components/ThemeStoreView').then((m) => ({ default: m.ThemeStoreView })));
+const RewardRoadView = lazy(() => import('./components/RewardRoadView').then((m) => ({ default: m.RewardRoadView })));
 const GamesHub = lazy(() => import('./components/GamesHub').then((m) => ({ default: m.GamesHub })));
 const StudyArena = lazy(() => import('./components/StudyArena').then((m) => ({ default: m.StudyArena })));
 const AuthProfileModal = lazy(() => import('./components/AuthProfileModal').then((m) => ({ default: m.AuthProfileModal })));
@@ -177,7 +196,7 @@ function useStableList<T>(list: T[]): T[] {
 }
 
 export default function App() {
-  const { settings: themeSettings, colorMode, effectiveAnimations, setColorMode, setVisualTheme } = useThemeCustomization();
+  const { settings: themeSettings, colorMode, effectiveAnimations, setColorMode, setVisualTheme, setThemeWallpaper } = useThemeCustomization();
   const [workspace, setWorkspace] = useState<LocalWorkspaceState>(() => loadLocalWorkspace());
   const [activeTab, setActiveTab] = useState<AppTab>(() => readTabFromHash());
   const [levelFilter, setLevelFilter] = useState<CefrLevel | 'ALL'>('ALL');
@@ -241,8 +260,22 @@ export default function App() {
   const [dailyBreakdown, setDailyBreakdown] = useState<UserDailyBreakdownMap>(() =>
     loadUserDailyBreakdown(workspace.activeUserId),
   );
-  const [storeSection, setStoreSection] = useState<StoreSection>('themes');
-  const [unlockQueue, setUnlockQueue] = useState<ThemeStoreEntry[]>([]);
+  const [storeSection, setStoreSection] = useState<RewardRoadTab>('road');
+  const [rewardModalQueue, setRewardModalQueue] = useState<RewardMilestone[]>([]);
+  const [unlockedMilestoneIds, setUnlockedMilestoneIds] = useState<string[]>([]);
+  const [unlockedAvatarIds, setUnlockedAvatarIds] = useState<string[]>([]);
+  const [unlockedWallpaperIds, setUnlockedWallpaperIds] = useState<string[]>([]);
+  const [claimedMilestoneIds, setClaimedMilestoneIds] = useState<string[]>([]);
+  const [pendingNotificationIds, setPendingNotificationIds] = useState<string[]>([]);
+  const [rewardHistory, setRewardHistory] = useState<RewardHistoryEntry[]>([]);
+  const [manualRewardUnlocks, setManualRewardUnlocks] = useState<string[]>(() =>
+    getManualRewardUnlocks(workspace.activeUserId),
+  );
+  const [selectedAvatarId, setSelectedAvatarId] = useState<string | null>(() =>
+    loadSelectedAvatarId(workspace.activeUserId),
+  );
+  const [isDeveloper, setIsDeveloper] = useState(false);
+  const [serverRedemptions, setServerRedemptions] = useState<CodeRedemptionRecord[]>([]);
   const [hasNewThemeUnlock, setHasNewThemeUnlock] = useState(false);
   const xpTrackerRef = useRef<{ userId: string; xp: number } | null>(null);
   const [googleFirstVisitHighlight, setGoogleFirstVisitHighlight] = useState(() =>
@@ -299,16 +332,53 @@ export default function App() {
     void logActivityDay().catch(() => undefined);
   }, [session?.user.id]);
 
-  // Role (moderation) and plan (Premium, AI decks left) of the signed-in account
+  // Role (moderation), plan (Premium, AI decks left), and server-verified developer/progression state
+  const refreshServerProgression = useCallback(async () => {
+    if (!session) {
+      setIsDeveloper(false);
+      setServerRedemptions([]);
+      return;
+    }
+    const state = await fetchServerProgressionState();
+    if (!state) return;
+    setIsDeveloper(Boolean(state.is_developer));
+    setServerRedemptions(state.redemptions ?? []);
+    if (Array.isArray(state.manual_reward_unlocks) && state.manual_reward_unlocks.length > 0) {
+      setManualRewardUnlocks((prev) => {
+        const merged = saveManualRewardUnlocks(workspace.activeUserId, [
+          ...prev,
+          ...state.manual_reward_unlocks,
+        ]);
+        return merged;
+      });
+    }
+    if (typeof state.lifetime_xp === 'number' && state.lifetime_xp > 0) {
+      setWorkspace((prev) => {
+        const cur = prev.profiles[prev.activeUserId];
+        if (!cur || cur.xp_total >= state.lifetime_xp) return prev;
+        return {
+          ...prev,
+          profiles: {
+            ...prev.profiles,
+            [prev.activeUserId]: { ...cur, xp_total: state.lifetime_xp },
+          },
+        };
+      });
+    }
+  }, [session, workspace.activeUserId]);
+
   useEffect(() => {
     if (!session) {
       setCloudProfile(null);
       setAiQuota(null);
+      setIsDeveloper(false);
+      setServerRedemptions([]);
       return;
     }
     void fetchMyProfile().then(setCloudProfile).catch(() => undefined);
     void fetchAiQuota().then(setAiQuota).catch(() => undefined);
-  }, [session?.user.id]);
+    void refreshServerProgression();
+  }, [session?.user.id, refreshServerProgression]);
   const isModerator = cloudProfile?.role === 'moderator' || cloudProfile?.role === 'admin';
 
   useEffect(() => {
@@ -942,13 +1012,17 @@ export default function App() {
     { id: 'settings', label: t(uiLang, 'Settings', 'Ayarlar'), icon: Settings, color: '#80848E' },
   ];
 
+  const { navIcons, dndMode } = usePrefs();
+  const dndModeRef = useRef(dndMode);
+  dndModeRef.current = dndMode;
+
   const sidebarNavItems: Array<{ id: AppTab; label: string; icon: typeof House; color: string }> = [
     ...navItems.slice(0, 5),
-    { id: 'store', label: t(uiLang, 'Themes', 'Mağaza'), icon: Palette, color: '#F59E0B' },
+    { id: 'store', label: t(uiLang, 'Rewards', 'Ödül Yolu'), icon: Palette, color: '#F59E0B' },
     navItems[5],
   ];
 
-  // Sync unlocked themes and widgets with cumulative XP (never spends XP, never duplicates events)
+  // Sync unlocked themes, widgets, and full Reward Road milestones with cumulative XP (never spends XP)
   useEffect(() => {
     const uid = activeProfile.id;
     const xp = activeProfile.xp_total;
@@ -957,52 +1031,109 @@ export default function App() {
     const earnedMoreXp = Boolean(prev && prev.userId === uid && xp > prev.xp);
     xpTrackerRef.current = { userId: uid, xp };
 
+    let activeManual = manualRewardUnlocks;
     if (isInitialOrUserSwitch) {
       setDashboardWidgets(loadDashboardWidgets(uid));
       setHourlyBuckets(loadUserActivityLog(uid));
       setDailyBreakdown(loadUserDailyBreakdown(uid));
+      setSelectedAvatarId(loadSelectedAvatarId(uid));
+      activeManual = getManualRewardUnlocks(uid);
+      setManualRewardUnlocks(activeManual);
     }
 
-    const { unlockedIds, newlyUnlocked } = syncThemeUnlocksForXp(uid, xp, {
-      celebrate: earnedMoreXp,
+    const { unlockedIds: syncedThemes } = syncThemeUnlocksForXp(uid, xp, {
+      celebrate: false,
       activeThemeId: isInitialOrUserSwitch ? themeSettings.visualTheme : undefined,
     });
-    setUnlockedThemeIds(unlockedIds);
+    const manualThemeIds = activeManual
+      .map((mid) => getMilestoneById(mid))
+      .filter((m): m is RewardMilestone => Boolean(m && m.category === 'theme' && m.themeId))
+      .map((m) => m.themeId!);
+    const nextThemes = Array.from(new Set([...syncedThemes, ...manualThemeIds]));
+    setUnlockedThemeIds(nextThemes);
 
-    const { unlockedIds: nextWidgetUnlocks, newlyUnlocked: newlyUnlockedWidgets } =
-      syncWidgetUnlocksForXp(uid, xp, { celebrate: earnedMoreXp });
-    setUnlockedWidgetIds(nextWidgetUnlocks);
+    const { unlockedIds: syncedWidgets } = syncWidgetUnlocksForXp(uid, xp, { celebrate: false });
+    const manualWidgetIds = activeManual
+      .map((mid) => getMilestoneById(mid))
+      .filter((m): m is RewardMilestone => Boolean(m && m.category === 'widget' && m.widgetId))
+      .map((m) => m.widgetId!);
+    const nextWidgets = Array.from(new Set([...syncedWidgets, ...manualWidgetIds]));
+    setUnlockedWidgetIds(nextWidgets);
 
-    if (newlyUnlocked.length > 0) {
-      setUnlockQueue((q) => {
-        const queued = new Set(q.map((item) => item.theme.id));
-        const additions = newlyUnlocked.filter((item) => !queued.has(item.theme.id));
-        return additions.length > 0 ? [...q, ...additions] : q;
-      });
+    const road = syncRewardRoadForXp(uid, xp, {
+      celebrate: earnedMoreXp,
+      unlockedThemes: nextThemes,
+      unlockedWidgets: nextWidgets,
+      manualUnlocks: activeManual,
+    });
+
+    setUnlockedMilestoneIds(road.unlockedMilestoneIds);
+    setUnlockedAvatarIds(road.unlockedAvatarIds);
+    setUnlockedWallpaperIds(road.unlockedWallpaperIds);
+    setClaimedMilestoneIds(road.claimedMilestoneIds);
+    setPendingNotificationIds(road.pendingNotificationIds);
+    setRewardHistory(road.history);
+
+    if (road.newlyUnlocked.length > 0) {
       setHasNewThemeUnlock(true);
-    } else if (newlyUnlockedWidgets.length > 0) {
-      const names = newlyUnlockedWidgets
-        .map((w) => (uiLang === 'tr' ? w.widget.nameTr : w.widget.nameEn))
-        .join(', ');
-      setBannerInfo(
-        t(
-          uiLang,
-          `New widget unlocked: ${names}! Add it from the Store or Edit Dashboard.`,
-          `Yeni widget açıldı: ${names}! Mağazadan veya Paneli Düzenle’den ekleyebilirsin.`,
-        ),
-      );
-      setHasNewThemeUnlock(true);
-      playSfx('unlock');
+      // Respect Do Not Disturb mode: suppress full-screen popups while keeping unseen badge & ownership intact
+      if (!dndModeRef.current) {
+        setRewardModalQueue((q) => {
+          const queued = new Set(q.map((item) => item.id));
+          const additions = road.newlyUnlocked.filter((item) => !queued.has(item.id));
+          return additions.length > 0 ? [...q, ...additions] : q;
+        });
+      }
     } else if (earnedMoreXp && activeTab !== 'study') {
       playSfx('xp');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeProfile.id, activeProfile.xp_total]);
+  }, [activeProfile.id, activeProfile.xp_total, manualRewardUnlocks]);
 
   const nextThemeUnlock = useMemo(
     () => getNextUnlockableTheme(activeProfile.xp_total, unlockedThemeIds),
     [activeProfile.xp_total, unlockedThemeIds],
   );
+  const nextRewardMilestone = useMemo(
+    () => getNextRewardMilestone(activeProfile.xp_total, unlockedMilestoneIds),
+    [activeProfile.xp_total, unlockedMilestoneIds],
+  );
+
+  const handleSelectAvatar = useCallback(
+    (avatarId: string | null) => {
+      saveSelectedAvatarId(activeProfile.id, avatarId);
+      setSelectedAvatarId(avatarId);
+    },
+    [activeProfile.id],
+  );
+
+  const handleClaimMilestone = useCallback(
+    (milestoneId: string) => {
+      const updated = claimRewardMilestone(activeProfile.id, milestoneId);
+      setClaimedMilestoneIds(updated.claimedMilestoneIds);
+      setPendingNotificationIds(updated.pendingNotificationIds);
+      if (updated.pendingNotificationIds.length === 0) {
+        setHasNewThemeUnlock(false);
+      }
+    },
+    [activeProfile.id],
+  );
+
+  const handleClearPendingRewards = useCallback(() => {
+    const updated = clearPendingRewardNotifications(activeProfile.id);
+    setClaimedMilestoneIds(updated.claimedMilestoneIds);
+    setPendingNotificationIds(updated.pendingNotificationIds);
+    setHasNewThemeUnlock(false);
+  }, [activeProfile.id]);
+
+  const handleRevealPendingRewards = useCallback(() => {
+    const items = pendingNotificationIds
+      .map((id) => getMilestoneById(id))
+      .filter((m): m is RewardMilestone => Boolean(m));
+    if (items.length > 0) {
+      setRewardModalQueue(items);
+    }
+  }, [pendingNotificationIds]);
 
   // Once authenticated, mark first-visit highlight seen
   useEffect(() => {
@@ -1030,13 +1161,13 @@ export default function App() {
 
   const openThemeStore = useCallback(() => {
     setHasNewThemeUnlock(false);
-    setStoreSection('themes');
+    setStoreSection('road');
     navigateTab('store');
   }, [navigateTab]);
 
   const openWidgetStore = useCallback(() => {
     setHasNewThemeUnlock(false);
-    setStoreSection('widgets');
+    setStoreSection('collection');
     navigateTab('store');
   }, [navigateTab]);
 
@@ -1116,7 +1247,6 @@ export default function App() {
     setShowOnboarding(false);
     setShowOnboardingPrompt(false);
   }, [session]);
-  const { navIcons } = usePrefs();
   // Lessons and games take the whole phone screen (no top bar / tab bar), like Duolingo
   const immersive = activeTab === 'study' || game !== null;
   const startCourse = (dir: StudyDirection, deckId?: string) => {
@@ -1164,6 +1294,8 @@ export default function App() {
             xp={activeProfile.xp_total}
             uiLang={uiLang}
             nextUnlock={nextThemeUnlock}
+            nextReward={nextRewardMilestone}
+            unseenRewardCount={pendingNotificationIds.length}
             variant="sidebar"
             onClick={openThemeStore}
             hasNewUnlock={hasNewThemeUnlock}
@@ -1221,9 +1353,11 @@ export default function App() {
                 title={accountLabel}
                 className="flex min-w-0 flex-1 items-center gap-2 rounded-xl p-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
-                <span className="va-accent-bg flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-extrabold">
-                  {accountInitial}
-                </span>
+                <AvatarImage
+                  avatarId={selectedAvatarId}
+                  fallbackInitial={accountInitial}
+                  sizeClass="h-9 w-9"
+                />
                 <span className="hidden min-w-0 lg:block">
                   <span className="block truncate text-sm font-extrabold text-slate-900 dark:text-slate-100">
                     {activeProfile.display_name}
@@ -1272,6 +1406,8 @@ export default function App() {
                 xp={activeProfile.xp_total}
                 uiLang={uiLang}
                 nextUnlock={nextThemeUnlock}
+                nextReward={nextRewardMilestone}
+                unseenRewardCount={pendingNotificationIds.length}
                 variant="compact"
                 onClick={openThemeStore}
                 hasNewUnlock={hasNewThemeUnlock}
@@ -1310,9 +1446,13 @@ export default function App() {
                   type="button"
                   onClick={() => setAuthModalOpen(true)}
                   aria-label={t(uiLang, 'Account', 'Hesap')}
-                  className="va-accent-bg inline-flex h-8 w-8 items-center justify-center rounded-full text-sm font-extrabold cursor-pointer"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full cursor-pointer"
                 >
-                  {accountInitial}
+                  <AvatarImage
+                    avatarId={selectedAvatarId}
+                    fallbackInitial={accountInitial}
+                    sizeClass="h-8 w-8"
+                  />
                 </button>
               )}
             </div>
@@ -1687,17 +1827,65 @@ export default function App() {
             onClaimChallenge={handleClaimChallenge}
           />
         ) : activeTab === 'store' ? (
-          <ThemeStoreView
+          <RewardRoadView
             profile={activeProfile}
             uiLang={uiLang}
             unlockedThemeIds={unlockedThemeIds}
             unlockedWidgetIds={unlockedWidgetIds}
+            unlockedMilestoneIds={unlockedMilestoneIds}
+            unlockedAvatarIds={unlockedAvatarIds}
+            unlockedWallpaperIds={unlockedWallpaperIds}
+            claimedMilestoneIds={claimedMilestoneIds}
+            pendingNotificationIds={pendingNotificationIds}
+            rewardHistory={rewardHistory}
             activeDashboardWidgets={dashboardWidgets}
-            initialSection={storeSection}
+            selectedAvatarId={selectedAvatarId}
+            initialTab={storeSection}
+            signedIn={Boolean(session)}
+            isDeveloper={isDeveloper}
+            serverUserId={session?.user.id ?? null}
+            redemptions={serverRedemptions}
+            onSelectAvatar={handleSelectAvatar}
             onToggleDashboardWidget={handleToggleDashboardWidget}
+            onClaimMilestone={handleClaimMilestone}
+            onRevealPendingRewards={handleRevealPendingRewards}
+            onClearPendingRewards={handleClearPendingRewards}
             onStartStudying={() => {
               navigateTab('study');
               setSessionSeed((s) => s + 1);
+            }}
+            onRequestSignIn={() => setAuthModalOpen(true)}
+            onRedeemXpAwarded={(awarded, serverLifetimeXp) => {
+              setWorkspace((prev) => {
+                const cur = prev.profiles[prev.activeUserId];
+                const nextXp = Math.max(cur.xp_total + awarded, serverLifetimeXp);
+                return {
+                  ...prev,
+                  profiles: {
+                    ...prev.profiles,
+                    [prev.activeUserId]: { ...cur, xp_total: nextXp },
+                  },
+                };
+              });
+              playSfx('unlock');
+            }}
+            onDeveloperActivated={() => {
+              setIsDeveloper(true);
+            }}
+            onRefreshServerState={refreshServerProgression}
+            onDevSelfProgressionUpdated={(newXp, manualUnlocks) => {
+              if (typeof newXp === 'number') {
+                setWorkspace((prev) => ({
+                  ...prev,
+                  profiles: {
+                    ...prev.profiles,
+                    [prev.activeUserId]: { ...prev.profiles[prev.activeUserId], xp_total: Math.max(0, newXp) },
+                  },
+                }));
+              }
+              if (Array.isArray(manualUnlocks)) {
+                setManualRewardUnlocks(saveManualRewardUnlocks(activeProfile.id, manualUnlocks));
+              }
             }}
           />
         ) : activeTab === 'settings' ? (
@@ -1727,6 +1915,10 @@ export default function App() {
             onOpenFeedback={() => setFeedbackOpen(true)}
             onOpenModeration={isModerator ? () => navigateTab('moderation') : undefined}
             unlockedThemeIds={unlockedThemeIds}
+            unlockedAvatarIds={unlockedAvatarIds}
+            unlockedWallpaperIds={unlockedWallpaperIds}
+            selectedAvatarId={selectedAvatarId}
+            onSelectAvatar={handleSelectAvatar}
             xpTotal={activeProfile.xp_total}
             onOpenThemeStore={openThemeStore}
             planLabel={
@@ -1875,6 +2067,7 @@ export default function App() {
         onOpenAdmin={() => navigateTab('admin')}
         onOpenSettings={() => navigateTab('settings')}
         session={session}
+        selectedAvatarId={selectedAvatarId}
       />
       </Suspense>
       )}
@@ -1915,21 +2108,33 @@ export default function App() {
         />
       )}
 
-      <ThemeUnlockModal
-        entry={unlockQueue[0] ?? null}
+      <RewardNotificationModal
+        milestone={rewardModalQueue[0] ?? null}
+        pendingCount={pendingNotificationIds.length}
         currentXp={activeProfile.xp_total}
         uiLang={uiLang}
-        onActivate={() => {
-          const item = unlockQueue[0];
-          if (item) {
-            setVisualTheme(item.theme.id);
-            playSfx('good');
+        onClaimAndEquip={(m) => {
+          handleClaimMilestone(m.id);
+          if (m.category === 'theme' && m.themeId) {
+            setVisualTheme(m.themeId);
+          } else if (m.category === 'wallpaper' && m.wallpaperId && m.themeId) {
+            if (themeSettings.visualTheme !== m.themeId) setVisualTheme(m.themeId);
+            setThemeWallpaper(m.wallpaperId);
+          } else if (m.category === 'avatar-pack' && m.avatarIds?.length) {
+            handleSelectAvatar(m.avatarIds[0]);
+          } else if (m.category === 'widget' && m.widgetId && !dashboardWidgets.includes(m.widgetId)) {
+            handleToggleDashboardWidget(m.widgetId);
           }
-          setUnlockQueue((q) => q.slice(1));
-          setHasNewThemeUnlock(false);
+          playSfx('good');
+          setRewardModalQueue((q) => q.slice(1));
         }}
-        onClose={() => {
-          setUnlockQueue((q) => q.slice(1));
+        onClaimOnly={(m) => {
+          handleClaimMilestone(m.id);
+          setRewardModalQueue((q) => q.slice(1));
+        }}
+        onDismissForLater={() => {
+          // Dismissing without claiming preserves ownership AND keeps the reward in the unseen sidebar badge
+          setRewardModalQueue((q) => q.slice(1));
         }}
       />
 
